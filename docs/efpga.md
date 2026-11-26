@@ -1700,9 +1700,18 @@ the pad cells. Both images ran as on the block: `shell_regs.v` ended with exit
 value 0 and 0xA5 on the fabric's pads after 461,419 cycles, and the control,
 `task_count.v`, failed on its exit value after 426,909. At every 20,000 cycles
 the flash's chip selects matched the block's run. It took 4 hours 15 minutes:
-52 to build, 3 hours 22 for the two images. The sweep step `efpga_chip` runs the
-three commands above on a freshly stitched `fabric`; they passed one by one, on
-`fabric_m3`, not yet as that step.
+52 to build, 3 hours 22 for the two images.
+
+The sweep step `efpga_chip` runs the three commands above on a freshly stitched
+`fabric`. It ran on 2026-11-24, after `efpga_netlist` had rebuilt the macro, and
+that macro matched `fabric_m3`: its DEF, LEF, netlist and KLayout GDS were
+identical, and Magic's GDS differed only in its dates and the prefix of its cell
+names. The layout took 9 hours 7 minutes, and its `final/metrics.json` matched
+the recorded run's in all 343 entries. The timing passed as above. The machine
+was shut down 36 minutes into the bench, so the bench ran again on its own on
+2026-11-26, on a netlist byte for byte the recorded run's: `TB PASS`, with the
+same cycles and the same chip selects as on 2026-11-19, in 4 hours 17 minutes.
+Every part of the step has passed, but not yet in one uninterrupted run.
 
 ## Tools
 

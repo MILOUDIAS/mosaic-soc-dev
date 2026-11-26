@@ -107,6 +107,11 @@ the first entry downloads its Python environment from PyPI
 ([reproducing.md](reproducing.md#the-efpga-shell)); `efpga_synth` also enters
 `nix develop .#physical`, `efpga_netlist` both `.#fabric` and `.#physical`, and
 `efpga_block`, `efpga_block_soc`, `efpga_chip` and `efpga_timed` `.#physical`.
+`efpga_block_soc` and `efpga_chip` harden the bundle of
+`configs/mosaic_block_efpga.yaml` generated from the current sources, and do not
+generate it: after any change to the generator or under `flow/`, run
+`make mosaic-gen MOSAIC_CFG=configs/mosaic_block_efpga.yaml` first, or they stop
+at once with `no bundle of configs/mosaic_block_efpga.yaml for these sources`.
 
 ## tb-matrix: coverage of the design space
 
