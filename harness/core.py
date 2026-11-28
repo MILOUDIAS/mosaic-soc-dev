@@ -63,6 +63,26 @@ def _find_repo_root() -> Path:
 REPO_ROOT = _find_repo_root()
 
 
+#: Where the command was typed; ./mosaic sets it before it moves to the
+#: repository. Not an environment variable: a flow that calls the harness
+#: again from the repository (run_signoff.sh) must read its own paths.
+CALLER_CWD: Optional[str] = None
+
+
+def user_path(path: str, *, output: bool = False) -> Path:
+    """A path given on the command line, absolute. ``./mosaic`` runs in the
+    repository, so a relative path is read from where it was typed
+    (CALLER_CWD); an input found only in the repository, such as a documented
+    default under configs/, is the repository's."""
+    p = Path(path).expanduser()
+    if p.is_absolute():
+        return p
+    mine = Path(CALLER_CWD or os.getcwd()) / p
+    if output or mine.exists() or not (REPO_ROOT / p).exists():
+        return mine.resolve()
+    return (REPO_ROOT / p).resolve()
+
+
 # Known model credentials and the actively configured provider credential
 # belong to the in-process provider boundary.  EDA, build, parser, and test
 # subprocesses need the normal host environment (PATH, PDK roots, compiler

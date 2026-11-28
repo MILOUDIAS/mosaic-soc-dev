@@ -69,7 +69,7 @@ def test_check_on_a_macro_runs_its_netlist(monkeypatch, tmp_path):
 
 
 @pytest.mark.parametrize("designs,kwargs,expect", [
-    (["no/such.v"], {}, "no design at no/such.v"),
+    (["no/such.v"], {}, f"no design at {REPO_ROOT}/no/such.v"),
     ([SHELL_REGS], {"preset": "huge"}, "no preset huge"),
 ])
 def test_what_check_refuses_before_running(designs, kwargs, expect):
@@ -127,7 +127,7 @@ def test_paths_are_made_absolute_for_the_scripts(monkeypatch, tmp_path):
 
 
 @pytest.mark.parametrize("kwargs,expect", [
-    (dict(design="nope.v"), "no design at nope.v"),
+    (dict(design="nope.v"), f"no design at {REPO_ROOT}/nope.v"),
     (dict(config=BLOCK_A, test=SHELL_TEST), "takes no --test"),
     (dict(layout="x"), "give --macro"),
     (dict(div=17), "one cycle in 1 to 16"),
@@ -401,3 +401,46 @@ def test_a_timed_run_passes_the_macro_and_layout(tmp_path, monkeypatch):
                             layout=str(views), runner=r).ok
     env = r.calls[0][1]["env"]
     assert env["EFPGA_MACRO"] == str(macro) and env["EFPGA_VIEWS"] == str(views)
+
+
+def test_new_writes_the_example_renamed(tmp_path):
+    result = efpga.new_design("my_design", str(tmp_path / "work"))
+    assert result.ok
+    design = (tmp_path / "work/my_design.v").read_text()
+    test = (tmp_path / "work/my_design_test.c").read_text()
+    assert "module my_design (" in design and "shell_regs (" not in design
+    # The example's code, unchanged but for the module's name; its own check.
+    example = efpga.EXAMPLE.read_text().replace("module shell_regs", "module my_design")
+    assert design.split("`default_nettype none", 1)[1] == example.split("`default_nettype none", 1)[1]
+    assert test.split("#include", 1)[1] == efpga.EXAMPLE_TEST.read_text().split("#include", 1)[1]
+    assert "./mosaic efpga run" in test and "efpga check" in result.details["markdown"]
+
+
+@pytest.mark.parametrize("name", ["1st", "my-design", "a.b", "top_wrapper", ""])
+def test_new_refuses_a_name_that_cannot_be_the_module(tmp_path, name):
+    assert not efpga.new_design(name, str(tmp_path)).ok
+    assert not list(tmp_path.iterdir())
+
+
+def test_new_never_overwrites(tmp_path):
+    (tmp_path / "d_test.c").write_text("mine")
+    result = efpga.new_design("d", str(tmp_path))
+    assert not result.ok and "d_test.c exists" in result.errors[0]
+    assert (tmp_path / "d_test.c").read_text() == "mine" and not (tmp_path / "d.v").exists()
+
+
+def test_a_relative_path_is_the_callers_and_a_default_the_repositorys(monkeypatch, tmp_path):
+    """./mosaic runs in the repository; `check my_design.v` typed elsewhere was
+    read from the repository and refused (2026-11-28)."""
+    from harness import core
+    from harness.core import user_path
+    monkeypatch.setattr(core, "CALLER_CWD", str(tmp_path))
+    (tmp_path / "mine.v").write_text("")
+    assert user_path("mine.v") == tmp_path / "mine.v"
+    assert user_path("configs/mosaic_efpga_demo.yaml") == REPO_ROOT / "configs/mosaic_efpga_demo.yaml"
+    assert user_path("missing.v") == tmp_path / "missing.v"  # the error names the caller's
+    assert user_path("out", output=True) == tmp_path / "out"
+    r = _Runner()
+    assert efpga.check_designs(["mine.v"], runner=r).ok
+    assert r.calls[0][1]["extra_args"] == [str(tmp_path / "mine.v")]
+    assert efpga.new_design("d").ok and (tmp_path / "d.v").is_file()

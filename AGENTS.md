@@ -38,8 +38,8 @@ flow and current status.
    and record any local change to a vendored core in its `UPSTREAM` or `.core`
    file.
 7. **Do not hand-write configurations or wrappers from nothing.** Use
-   `./mosaic config-author` and `./mosaic wrapper-smith`, then edit their
-   output.
+   `./mosaic config-author` and `./mosaic wrapper-smith`, and for an eFPGA
+   design `./mosaic efpga new`, then edit their output.
 8. **Do not change `soc.target: tapeout` rules** in `core_registry.py` without a
    hardened design that justifies it. That matrix states what has physical
    evidence.

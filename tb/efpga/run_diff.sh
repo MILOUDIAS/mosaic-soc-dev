@@ -69,6 +69,7 @@ gen=(--fabric "$OUT" --out "$DIFF/designs")
 for design in "${DESIGNS[@]}"; do gen+=(--shell "$design"); done
 efpga_gen "${gen[@]}" > "$OBJ/compile.log" 2>&1 \
   || { sed -n '/^ERROR: /,$p' "$OBJ/compile.log" | head -n 20; echo "TB FAIL reason=compilation, see $OBJ/compile.log"; exit 1; }
+sed -n 's/^efpga_gen: \(.* logic cells\)$/  \1/p' "$OBJ/compile.log"
 PADS=$(python3 -c 'import json, sys; print(2 * json.load(open(sys.argv[1]))["geometry"]["rows"])' "$OUT/manifest.json")
 python3 "$HERE/diff_designs.py" "$PADS" "$DIFF/designs/bitstream" "$OBJ/diff_designs.vh" "${NAMES[@]}"
 SRC="$FABRIC ${DESIGNS[*]} $HERE/tb_efpga_diff.sv"

@@ -95,7 +95,8 @@ mosaic_efpga_design() {
     "${gen[@]}"
   else
     nix develop "$REPO#efpga" --option warn-dirty false --command "${gen[@]}"
-  fi > "$log" 2>&1 || { echo "eFPGA compilation failed — see $log"; return 1; }
+  fi > "$log" 2>&1 || { sed -n '/^ERROR: /,$p' "$log" | head -n 20; echo "eFPGA compilation failed — see $log"; return 1; }
+  sed -n 's/^efpga_gen: \(.* logic cells\)$/###       \1/p' "$log"
   if [ -z "${EFPGA_MACRO:-}" ]; then
     EFPGA_TIMING="not timed (no EFPGA_MACRO)${EFPGA_DIV:+, one cycle in $EFPGA_DIV}"
     return 0

@@ -584,3 +584,51 @@ def test_an_antenna_error_leaves_the_stitched_fabric_unclean(tmp_path, monkeypat
     gate = efpga_gen.stitch(fabric, tmp_path / "out", [run], pdk_root=tmp_path / "pdk")
     assert seen["job"]["config"] == efpga_gen.STITCH_CONFIG
     assert gate["gate"]["klayout__antenna_error__count"] == 2 and not gate["clean"]
+
+
+# nextpnr's log for a design of 96 flip-flops on small (2026-11-28), cut to its
+# table and its error.
+TOO_LARGE = """Info: Checksum: 0x8c50f487
+
+Info: Device utilisation:
+Info: \t         FABULOUS_LC:     162/     64   253%
+Info: \tIO_1_bidirectional_frame_config_pass:       8/      8   100%
+Info: \t       FABULOUS_MUX2:       0/     32     0%
+
+Info: Placed 29 cells based on constraints.
+ERROR: Unable to place cell '$abc$783$auto$blifparse.cc:557:parse_blif$881', no BELs remaining to implement cell type 'FABULOUS_LC'
+"""
+
+
+def test_the_utilisation_is_read_from_nextpnrs_table():
+    assert efpga_gen.utilisation(TOO_LARGE) == {
+        "FABULOUS_LC": (162, 64), "IO_1_bidirectional_frame_config_pass": (8, 8),
+        "FABULOUS_MUX2": (0, 32)}
+    assert efpga_gen.utilisation("ERROR: no such file") == {}
+
+
+def _nextpnr(monkeypatch, log_text, fails):
+    def run(argv, env, log, cwd=None):
+        log.write_text(log_text)
+        if fails:
+            raise RuntimeError(f"{argv[0]} failed (exit 255), see {log}")
+    monkeypatch.setattr(efpga_gen, "_run", run)
+
+
+def test_a_design_too_large_is_named_with_what_it_needs(monkeypatch, tmp_path):
+    _nextpnr(monkeypatch, TOO_LARGE, fails=True)
+    with pytest.raises(RuntimeError, match=r"^big does not fit the fabric: it needs 162 "
+                                           r"FABULOUS_LC and the fabric has 64\."):
+        efpga_gen._place("big", ["nextpnr-generic"], {}, tmp_path / "n.log")
+
+
+def test_a_failure_that_is_not_the_size_keeps_nextpnrs_message(monkeypatch, tmp_path):
+    _nextpnr(monkeypatch, TOO_LARGE.replace("162/", "60/"), fails=True)
+    with pytest.raises(RuntimeError, match="nextpnr-generic failed"):
+        efpga_gen._place("big", ["nextpnr-generic"], {}, tmp_path / "n.log")
+
+
+def test_a_placed_design_reports_its_logic_cells(monkeypatch, tmp_path, capsys):
+    _nextpnr(monkeypatch, TOO_LARGE.replace("162/", "53/"), fails=False)
+    efpga_gen._place("alu", ["nextpnr-generic"], {}, tmp_path / "n.log")
+    assert capsys.readouterr().out == "efpga_gen: alu uses 53 of 64 logic cells\n"

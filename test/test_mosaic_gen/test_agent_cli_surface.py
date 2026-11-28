@@ -260,3 +260,35 @@ def test_wake_demo_config_is_valid_for_every_registered_core(tmp_path):
             f"{sorted(CORE_SPECS[core].isas)}"
         )
     assert not broken, f"wake_demo_config invalid for: {broken}"
+
+
+def test_a_path_is_read_from_where_the_command_was_typed(tmp_path, monkeypatch):
+    """./mosaic runs in the repository, so `config-author validate mine.yaml`
+    typed elsewhere was read from the repository (2026-11-28). A path found
+    only in the repository (configs/) is still the repository's, and one typed
+    in the repository is passed on as typed."""
+    from harness import core
+    from harness.__main__ import IN, OUT
+    (tmp_path / "mine.yaml").write_text(FROZEN.read_text())
+    monkeypatch.chdir(REPO)  # where ./mosaic runs
+    monkeypatch.setattr(core, "CALLER_CWD", str(tmp_path))
+    assert IN("mine.yaml") == str(tmp_path / "mine.yaml")
+    assert IN("configs/mosaic_tapeout_ultra.yaml") == "configs/mosaic_tapeout_ultra.yaml"
+    assert OUT("configs/mosaic_tapeout_ultra.yaml") == str(tmp_path / "configs/mosaic_tapeout_ultra.yaml")
+    assert IN("dir::pins.def") == "dir::pins.def"
+    monkeypatch.setattr(core, "CALLER_CWD", str(REPO))
+    assert OUT("build/out.html") == "build/out.html"
+    monkeypatch.chdir(tmp_path)  # the installed `mosaic`: no CALLER_CWD, no move
+    monkeypatch.setattr(core, "CALLER_CWD", None)
+    assert IN("mine.yaml") == "mine.yaml"
+    assert IN("configs/mosaic_tapeout_ultra.yaml") == str(FROZEN)
+
+    def mosaic(*args):
+        return subprocess.run([sys.executable, str(REPO / "mosaic"), *args],
+                              cwd=tmp_path, capture_output=True, text=True)
+    for args in (("config-author", "validate", "mine.yaml"),
+                 ("config-author", "validate", "configs/mosaic_tapeout_ultra.yaml"),
+                 ("topo-viz", "render", "mine.yaml", "-o", "out.html")):
+        r = mosaic(*args)
+        assert r.returncode == 0, (args, r.stdout + r.stderr)
+    assert (tmp_path / "out.html").is_file()

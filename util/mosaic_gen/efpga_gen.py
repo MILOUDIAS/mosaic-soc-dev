@@ -395,6 +395,31 @@ def _run(argv, env, log, cwd=None):
         )
 
 
+def utilisation(log):
+    """nextpnr's "Device utilisation" table: {BEL type: (used, available)}.
+    nextpnr prints it before placing, so a design that does not fit has one."""
+    table = log.split("Device utilisation:", 1)[1].split("\n\n", 1)[0] if "Device utilisation:" in log else ""
+    return {m[1]: (int(m[2]), int(m[3]))
+            for m in re.finditer(r"^Info:\s+(\S+):\s+(\d+)/\s*(\d+)\s", table, re.M)}
+
+
+def _place(design, argv, env, log):
+    """nextpnr on a design; a design too large for the fabric is named with
+    what it needs, not with the first cell nextpnr could not place."""
+    try:
+        _run(argv, env, log)
+    except RuntimeError:
+        over = [f"{used} {bel} and the fabric has {available}"
+                for bel, (used, available) in utilisation(log.read_text()).items() if used > available]
+        if over:
+            raise RuntimeError(f"{design} does not fit the fabric: it needs {'; '.join(over)}. "
+                               f"A larger preset (configs/efpga/) has more. See {log}") from None
+        raise
+    lc = utilisation(log.read_text()).get("FABULOUS_LC")
+    if lc:
+        print(f"efpga_gen: {design} uses {lc[0]} of {lc[1]} logic cells", flush=True)
+
+
 def _sha256(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
@@ -770,9 +795,9 @@ def _compile(proj, geometry, inst, out, designs, env, files, label):
               f"synth_fabulous -top top_wrapper -json {stem}.json "
               f"-extra-plib {proj}/user_design/custom_prims.v",
               str(wrapper), str(design)], env, Path(f"{stem}.yosys.log"))
-        _run(["nextpnr-generic", "--uarch", "fabulous", "--json", f"{stem}.json",
-              "-o", f"fasm={stem}.fasm"], {**env, "FAB_ROOT": str(proj)},
-             Path(f"{stem}.nextpnr.log"))
+        _place(design.stem, ["nextpnr-generic", "--uarch", "fabulous", "--json", f"{stem}.json",
+                             "-o", f"fasm={stem}.fasm"], {**env, "FAB_ROOT": str(proj)},
+               Path(f"{stem}.nextpnr.log"))
         # The tag names the design in the fabric's own latches, where the
         # loader finds it after a reset; an unload stream must carry it.
         fasm = Path(f"{stem}.fasm").read_text()

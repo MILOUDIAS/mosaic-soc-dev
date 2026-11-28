@@ -26,7 +26,24 @@ import sys
 from pathlib import Path
 from typing import Optional
 
-from .core import SkillResult
+from .core import REPO_ROOT, SkillResult, user_path
+
+
+def _given(output: bool):
+    """argparse type of a path the user typed: read from where it was typed
+    (harness.core.user_path). Left as typed when this process reads the same
+    file from its own directory, so a command typed in the repository reports
+    as before; absolute otherwise, for ./mosaic, which moves to the repository,
+    and for the installed `mosaic`, which reads a configs/ default from it."""
+    def convert(p: str) -> str:
+        if p.startswith("dir::"):  # --pin-template: relative to the generated config
+            return p
+        mine = user_path(p, output=output)
+        return p if mine == (Path.cwd() / p).resolve() else str(mine)
+    return convert
+
+
+IN, OUT = _given(False), _given(True)
 
 
 # Set by main() from --json: machine mode prints the raw SkillResult JSON
@@ -945,7 +962,7 @@ def cmd_flow_runner(args):
 
 def cmd_efpga(args):
     from .skills import efpga
-    if os.environ.get("MOSAIC_AGENT_TOOL") == "1" and args.efpga_cmd not in ("check", "run"):
+    if os.environ.get("MOSAIC_AGENT_TOOL") == "1" and args.efpga_cmd not in ("new", "check", "run"):
         _print_result(SkillResult(
             ok=False, skill="efpga",
             summary="physical flow requires an explicit user-run command",
@@ -956,7 +973,9 @@ def cmd_efpga(args):
         output = lambda line: _progress("flow_output", line, flow=f"efpga-{args.efpga_cmd}")
     elif not _JSON_MODE:
         output = lambda line: print(f"  │ {line}", flush=True)
-    if args.efpga_cmd == "check":
+    if args.efpga_cmd == "new":
+        result = efpga.new_design(args.name, args.dir)
+    elif args.efpga_cmd == "check":
         result = efpga.check_designs(args.design, preset=args.preset, macro=args.macro,
                                      on_output=output)
     elif args.efpga_cmd == "run":
@@ -1503,7 +1522,7 @@ def main():
     for name, blurb in (("floorplan", "Size a die from the design"),
                         ("harden", "Emit a complete hardening config")):
         sp = pi_sub.add_parser(name, help=blurb)
-        sp.add_argument("--config", required=True, help="mosaic.yaml to size")
+        sp.add_argument("--config", type=IN, required=True, help="mosaic.yaml to size")
         # No default: omitting it means "use the densest target this design
         # size has been shown to route at", which varies with hart count. A
         # fixed default is what sized the 4-hart die that never routed.
@@ -1516,13 +1535,13 @@ def main():
         if name == "harden":
             sp.add_argument("--design", required=True,
                             help="DESIGN_NAME; must equal the top module name")
-            sp.add_argument("--output", help="write here instead of stdout")
-            sp.add_argument("--template", default=None,
+            sp.add_argument("--output", type=OUT, help="write here instead of stdout")
+            sp.add_argument("--template", type=IN, default=None,
                             help="Hardening template to derive from. Use a "
                                  "signoff_template_*.yaml variant to change "
                                  "ONE setting without touching the shared "
                                  "template.")
-            sp.add_argument("--pin-template", default=None,
+            sp.add_argument("--pin-template", type=IN, default=None,
                             help="FP_DEF_TEMPLATE: a padframe DEF that fixes "
                                  "pin placement. Use dir:: to keep the path "
                                  "relative to the generated config.")
@@ -1536,7 +1555,7 @@ def main():
     # doing rather than predicting what it will do.
     sp_watch = pi_sub.add_parser(
         "watch", help="Assess whether a run's detailed routing will converge")
-    sp_watch.add_argument("--run-dir", required=True,
+    sp_watch.add_argument("--run-dir", type=IN, required=True,
                           help="LibreLane run directory (runs/<tag>)")
     sp_watch.add_argument(
         "--fail-on-plateau", action="store_true",
@@ -1546,11 +1565,11 @@ def main():
     # runs by hand is how this session repeatedly derived numbers in prose.
     sp_metrics = pi_sub.add_parser(
         "metrics", help="Typed signoff metrics from a run, with units")
-    sp_metrics.add_argument("--run-dir", required=True,
+    sp_metrics.add_argument("--run-dir", type=IN, required=True,
                             help="LibreLane run directory (runs/<tag>)")
     sp_metrics.add_argument("--pdk", default="gf180mcuD",
                             help="PDK the run used; recorded on every metric")
-    sp_metrics.add_argument("--compare",
+    sp_metrics.add_argument("--compare", type=IN,
                             help="a second run directory to diff against")
     sp_metrics.add_argument(
         "--record", action="store_true",
@@ -1562,9 +1581,9 @@ def main():
     # rank runs of different designs, PDKs or power bases.
     sp_ppa = pi_sub.add_parser(
         "ppa", help="PPA gates and objectives for a run, optionally vs a baseline")
-    sp_ppa.add_argument("--run-dir", required=True,
+    sp_ppa.add_argument("--run-dir", type=IN, required=True,
                         help="LibreLane run directory (runs/<tag>)")
-    sp_ppa.add_argument("--baseline",
+    sp_ppa.add_argument("--baseline", type=IN,
                         help="an accepted run of the same design to compare against")
     sp_ppa.add_argument("--pdk", default=None,
                         help="label recorded on the metrics; the PDK check "
@@ -1576,7 +1595,7 @@ def main():
     sp_led = pi_sub.add_parser(
         "ledger", help="every run's PPA verdict, and the single-variable "
                        "experiments among them")
-    sp_led.add_argument("--runs", default=None,
+    sp_led.add_argument("--runs", type=IN, default=None,
                         help="runs directory (default "
                              "flow/librelane/experimental/runs)")
     sp_led.add_argument("--design", default=None, help="only this DESIGN_NAME")
@@ -1592,9 +1611,9 @@ def main():
     sp_pw = pi_sub.add_parser(
         "power", help="report power per corner, with workload activity when a "
                       "VCD is given")
-    sp_pw.add_argument("--run-dir", required=True,
+    sp_pw.add_argument("--run-dir", type=IN, required=True,
                        help="finished LibreLane run directory (runs/<tag>)")
-    sp_pw.add_argument("--vcd", default=None,
+    sp_pw.add_argument("--vcd", type=IN, default=None,
                        help="switching activity from a gate-level run "
                             "(tb/gls/run_gls.sh with GLS_VCD set). Without it "
                             "only the default-toggle proxy is reported")
@@ -1606,7 +1625,7 @@ def main():
                        choices=("nom", "min", "max"),
                        help="parasitic corner selecting the SPEF; every PVT "
                             "corner of the run is reported against it")
-    sp_pw.add_argument("--out-dir", default=None,
+    sp_pw.add_argument("--out-dir", type=OUT, default=None,
                        help="where to write <basis>/<corner>/power.rpt "
                             "(default: <run-dir>/91-mosaic-workloadpower)")
     sp_pw.add_argument("--timeout", type=int, default=3600,
@@ -1614,7 +1633,7 @@ def main():
 
     sp_scr = pi_sub.add_parser(
         "screen", help="cheap-stage verdict on a run: prunes only on proof")
-    sp_scr.add_argument("--run-dir", required=True,
+    sp_scr.add_argument("--run-dir", type=IN, required=True,
                         help="LibreLane run directory (runs/<tag>), "
                              "finished or in progress")
 
@@ -1624,7 +1643,7 @@ def main():
     # shows the plan first.
     sp_opt = pi_sub.add_parser(
         "optimize", help="line-search the physical knobs, one setting per run")
-    sp_opt.add_argument("--config", required=True,
+    sp_opt.add_argument("--config", type=IN, required=True,
                         help="mosaic.yaml of the design")
     sp_opt.add_argument("--design", required=True,
                         help="DESIGN_NAME; must equal the top module name")
@@ -1635,15 +1654,15 @@ def main():
                              "repair_margin_pct. Repeat for several knobs")
     sp_opt.add_argument("--max-runs", type=int, required=True,
                         help="launch budget, the baseline included")
-    sp_opt.add_argument("--resource-config", default=None,
+    sp_opt.add_argument("--resource-config", type=IN, default=None,
                         help="passed through as MOSAIC_RESOURCE_CONFIG")
-    sp_opt.add_argument("--manifest", default=None,
+    sp_opt.add_argument("--manifest", type=IN, default=None,
                         help="pin the series' RTL bundle to this "
                              "build/mosaic/<bundle>/manifest.json. Without it "
                              "each run resolves the bundle from today's "
                              "generator sources, so editing a flow script "
                              "mid-search moves the RTL and stops the search")
-    sp_opt.add_argument("--journal", default=None,
+    sp_opt.add_argument("--journal", type=OUT, default=None,
                         help="JSONL journal (default build/optimizer/"
                              "<design>.jsonl); re-run the command to resume")
     sp_opt.add_argument("--poll", type=float, default=300.0,
@@ -1660,12 +1679,12 @@ def main():
     sp_nd = pi_sub.add_parser(
         "netlist-diff",
         help="Structurally diff two hardened netlists (needs najaeda)")
-    sp_nd.add_argument("--run-a", required=True, help="baseline run directory")
-    sp_nd.add_argument("--run-b", required=True, help="run to compare")
+    sp_nd.add_argument("--run-a", type=IN, required=True, help="baseline run directory")
+    sp_nd.add_argument("--run-b", type=IN, required=True, help="run to compare")
 
     sp_ev = pi_sub.add_parser(
         "evidence", help="Query the content-addressed evidence store")
-    sp_ev.add_argument("--run-dir",
+    sp_ev.add_argument("--run-dir", type=IN,
                        help="ask whether THIS run's evidence is still current")
     sp_ev.add_argument("--pdk", help="list records measured on this PDK")
     sp_ev.add_argument("--rtl-bundle", help="list records from this RTL bundle")
@@ -1697,7 +1716,7 @@ def main():
     ca_gen.add_argument("--mode", default="static", help="Scheduling mode")
     ca_gen.add_argument("--peripheral", help="Comma-separated peripherals")
     ca_gen.add_argument("--preset", help="Use a named preset")
-    ca_gen.add_argument("--output", help="Output path")
+    ca_gen.add_argument("--output", type=OUT, help="Output path")
     ca_gen.add_argument(
         "--repair-margin-pct", type=int, default=None,
         help="per-design GRT_DESIGN_REPAIR_MAX_SLEW_PCT override; omit to "
@@ -1720,7 +1739,7 @@ def main():
              "defaults")
 
     ca_val = ca_sub.add_parser("validate", help="Validate a config file")
-    ca_val.add_argument("file", help="Path to mosaic.yaml")
+    ca_val.add_argument("file", type=IN, help="Path to mosaic.yaml")
 
     # `eval` turns "works with small LLMs" into a number: fixed requests, the
     # prompt the harness really sends, and a score computed by code. No
@@ -1729,7 +1748,7 @@ def main():
     ca_eval = ca_sub.add_parser(
         "eval", help="score a model's SoC-request replies, or the grammar "
                      "baseline")
-    ca_eval.add_argument("--answers", default=None,
+    ca_eval.add_argument("--answers", type=IN, default=None,
                          help='JSONL of {"id", "answer"}; omit for the '
                               'deterministic grammar baseline')
     ca_eval.add_argument("--only", default=None,
@@ -1755,7 +1774,7 @@ def main():
     ca_wake = ca_sub.add_parser("wake-demo",
                                 help="Emit the canonical 3-hart wake-demo config for a core")
     ca_wake.add_argument("core_name", help="Worker core ip (e.g. picorv32)")
-    ca_wake.add_argument("--output", help="Output path (default configs/mosaic_<core>.yaml)")
+    ca_wake.add_argument("--output", type=OUT, help="Output path (default configs/mosaic_<core>.yaml)")
 
     # flow-runner
     fr = subparsers.add_parser("flow-runner", help="Run EDA flows")
@@ -1765,12 +1784,17 @@ def main():
 
     fr_run = fr_sub.add_parser("run", help="Run a flow")
     fr_run.add_argument("flow_name", help="Flow to run")
-    fr_run.add_argument("--config", help="Config path for mosaic-gen")
+    fr_run.add_argument("--config", type=IN, help="Config path for mosaic-gen")
 
     # efpga
     ef = subparsers.add_parser(
         "efpga", help="Run, time and harden designs for the eFPGA (docs/efpga.md)")
     ef_sub = ef.add_subparsers(dest="efpga_cmd", required=True)
+    ef_new = ef_sub.add_parser(
+        "new", help="Start a design: <name>.v with the shell's ports, and <name>_test.c, "
+                    "its check (both pass as written)")
+    ef_new.add_argument("name", help="the module, and the file's name")
+    ef_new.add_argument("--dir", default=".", help="where to write them (default: here)")
     ef_check = ef_sub.add_parser(
         "check", help="Verilog designs against themselves on the fabric, RTL and bitstream "
                       "(minutes; no test needed)")
@@ -1813,30 +1837,30 @@ def main():
     dt_sub = dt.add_subparsers(dest="drc_triage_cmd", required=True)
 
     dt_analyze = dt_sub.add_parser("analyze", help="Analyze a report file")
-    dt_analyze.add_argument("file", help="Report file path")
+    dt_analyze.add_argument("file", type=IN, help="Report file path")
     dt_analyze.add_argument("--format", help="Report format (magic/klayout/netgen/auto)")
 
     dt_scan = dt_sub.add_parser("scan", help="Scan a directory for reports")
-    dt_scan.add_argument("directory", help="Directory to scan")
+    dt_scan.add_argument("directory", type=IN, help="Directory to scan")
 
     # doc-gen
     dg = subparsers.add_parser("doc-gen", help="Generate documentation")
     dg_sub = dg.add_subparsers(dest="doc_gen_cmd", required=True)
 
     dg_config = dg_sub.add_parser("config", help="Config summary doc")
-    dg_config.add_argument("file", help="Path to mosaic.yaml")
+    dg_config.add_argument("file", type=IN, help="Path to mosaic.yaml")
 
     dg_sub.add_parser("memory-map", help="Memory-map reference doc")
 
     dg_dash = dg_sub.add_parser("dashboard", help="Dashboard summary")
-    dg_dash.add_argument("--file", required=True,
+    dg_dash.add_argument("--file", type=IN, required=True,
                          help="Dashboard path (required; the repository ships none)")
 
     # netlist-diff
     nd = subparsers.add_parser(
         "netlist-diff", help="What the tools did differently between two runs")
-    nd.add_argument("run_a")
-    nd.add_argument("run_b")
+    nd.add_argument("run_a", type=IN)
+    nd.add_argument("run_b", type=IN)
     nd.add_argument("--stage", choices=["pnl", "nl"], default="pnl",
                     help="pnl = post-PnR (default, what GLS simulates)")
 
@@ -1844,8 +1868,8 @@ def main():
     gt = subparsers.add_parser(
         "gls-triage",
         help="What a gate-level verdict can and cannot support")
-    gt.add_argument("run_dir", nargs="?", help="hardening run directory")
-    gt.add_argument("--control", help="a run that boots, for differential attribution")
+    gt.add_argument("run_dir", type=IN, nargs="?", help="hardening run directory")
+    gt.add_argument("--control", type=IN, help="a run that boots, for differential attribution")
 
     # flow-preflight
     fp = subparsers.add_parser(
@@ -1854,10 +1878,10 @@ def main():
     fp.add_argument("stage", nargs="?", default="harden",
                     choices=("harden", "regen", "efpga"),
                     help="what is about to run (default: harden)")
-    fp.add_argument("--config", help="the hardening config the flow will use")
-    fp.add_argument("--soc-config", help="the SoC yaml, for the bundle check")
+    fp.add_argument("--config", type=IN, help="the hardening config the flow will use")
+    fp.add_argument("--soc-config", type=IN, help="the SoC yaml, for the bundle check")
     fp.add_argument("--tag", help="the run tag the flow will write to")
-    fp.add_argument("--macro", help="efpga: the stitched fabric the SoC will hold")
+    fp.add_argument("--macro", type=IN, help="efpga: the stitched fabric the SoC will hold")
     fp.add_argument("--chip", action="store_true",
                     help="efpga: a chip in its pad ring, not a block (more memory)")
 
@@ -1877,7 +1901,7 @@ def main():
     wa = subparsers.add_parser(
         "waiver-author",
         help="Audit signoff waivers against the runs they cite")
-    wa.add_argument("--file", help="waiver YAML (default: signoff_waivers.yaml)")
+    wa.add_argument("--file", type=IN, help="waiver YAML (default: signoff_waivers.yaml)")
 
     # wrapper-smith
     ws = subparsers.add_parser(
@@ -1893,18 +1917,18 @@ def main():
                           help="RTL subdirectory inside the repo (e.g. hdl)")
 
     ws_an = ws_sub.add_parser("analyze", help="Parse ports + classify the native bus")
-    ws_an.add_argument("rtl", help="RTL file or directory")
+    ws_an.add_argument("rtl", type=IN, help="RTL file or directory")
     ws_an.add_argument("--top", help="Top module name")
-    ws_an.add_argument("-o", "--output", help="Analysis JSON output path")
+    ws_an.add_argument("-o", "--output", type=OUT, help="Analysis JSON output path")
 
     ws_sc = ws_sub.add_parser("scaffold",
                               help="Stage wrapper + all integration touchpoints")
     ws_sc.add_argument("core_name", help="Core name (lowercase, e.g. hazard3)")
-    ws_sc.add_argument("--from", dest="from_analysis", required=True,
+    ws_sc.add_argument("--from", type=IN, dest="from_analysis", required=True,
                        help="analysis.json from `analyze`")
     ws_sc.add_argument("--apply", action="store_true",
                        help="Apply to the tree (default: dry-run into build/)")
-    ws_sc.add_argument("--vendor-from", help="Copy vendor RTL from this directory")
+    ws_sc.add_argument("--vendor-from", type=IN, help="Copy vendor RTL from this directory")
     ws_sc.add_argument("--family", help="Override the classified family")
 
     ws_sub.add_parser("families", help="List protocol families")
@@ -1924,7 +1948,7 @@ def main():
     ts_gen.add_argument("--watchdog", type=int, default=200_000)
     ts_gen.add_argument("--unified", action="store_true")
     ts_gen.add_argument("--split", action="store_true")
-    ts_gen.add_argument("--analysis", help="wrapper-smith analysis.json")
+    ts_gen.add_argument("--analysis", type=IN, help="wrapper-smith analysis.json")
 
     ts_run = ts_sub.add_parser("run", help="Run the generated TB")
     ts_run.add_argument("core_name")
@@ -2082,7 +2106,7 @@ def main():
     ins.add_argument("--write", action="store_true",
                      help="merge into the host's config file after a "
                           "timestamped backup")
-    ins.add_argument("--config-file", default=None,
+    ins.add_argument("--config-file", type=OUT, default=None,
                      help="host config file to merge into (default: the "
                           "host's user config)")
     ins.add_argument("--scopes", default=None,
@@ -2095,25 +2119,25 @@ def main():
     tv_sub = tv.add_subparsers(dest="topo_viz_cmd", required=True)
 
     tv_check = tv_sub.add_parser("check", help="Semantic checks on a config")
-    tv_check.add_argument("file", help="mosaic.yaml-style config")
+    tv_check.add_argument("file", type=IN, help="mosaic.yaml-style config")
 
     tv_render = tv_sub.add_parser("render", help="Render the topology diagram")
-    tv_render.add_argument("file", help="mosaic.yaml-style config")
-    tv_render.add_argument("-o", "--output", help="Output file (.html or .svg)")
+    tv_render.add_argument("file", type=IN, help="mosaic.yaml-style config")
+    tv_render.add_argument("-o", "--output", type=OUT, help="Output file (.html or .svg)")
     tv_render.add_argument("--view", choices=("logical", "chip"), default="logical",
                            help="which diagram --svg writes (HTML holds both)")
-    tv_render.add_argument("--run-dir", help="hardening run: placed pins and die from it")
+    tv_render.add_argument("--run-dir", type=IN, help="hardening run: placed pins and die from it")
     tv_render.add_argument("--design", help="delivery wrapper / hardening design name")
 
     wb = subparsers.add_parser(
         "web", help="Viewer for designs, diagrams, runs and evidence (read-only)")
     wb_sub = wb.add_subparsers(dest="web_cmd", required=True)
     wb_build = wb_sub.add_parser("build", help="Write the static site")
-    wb_build.add_argument("--out", default="build/web", help="site directory")
+    wb_build.add_argument("--out", type=OUT, default=str(REPO_ROOT / "build/web"), help="site directory")
     wb_build.set_defaults(no_build=False, port=None)
     wb_serve = wb_sub.add_parser(
         "serve", help="Build, then serve on 127.0.0.1 with live run progress")
-    wb_serve.add_argument("--out", default="build/web", help="site directory")
+    wb_serve.add_argument("--out", type=OUT, default=str(REPO_ROOT / "build/web"), help="site directory")
     wb_serve.add_argument("--port", type=int, default=8765)
     wb_serve.add_argument("--no-build", action="store_true",
                           help="serve the existing site without rebuilding")

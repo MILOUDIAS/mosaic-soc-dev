@@ -10,6 +10,10 @@ scripts' `EFPGA_*` variables, refuses in seconds what would fail hours in, and
 passes only on each runner's verdict line, never on an exit code.
 
 ```bash
+# A design to start from, never written from nothing: <name>.v with the
+# shell's ports and <name>_test.c, its check; both pass as written.
+./mosaic efpga new my_design [--dir DIR]
+
 # First, a design for the shell (docs/efpga.md, "A user's design") against its
 # own RTL on the fabric: the same random stimulus, every output compared in
 # every cycle, in Icarus and Verilator. No test needed. A few minutes.
@@ -49,6 +53,10 @@ passes only on each runner's verdict line, never on an exit code.
 | `run`, a SoC without SRAM (Block A) | `tb/mosaic_soc/run_generic.sh` (flow `tb-soc-generic`); no `--test` | `EXIT SUCCESS` |
 | `macro` | `tb/efpga/run_netlist.sh` (flow `efpga-macro`), writes `build/efpga_netlist/fabric` | `TB PASS netlist=` |
 | `harden` | `flow/librelane/scripts/efpga_harden.sh` (flow `efpga-harden`): layout, the bench designs timed on it, its netlist bench | `TB PASS block=` |
+
+A design that `does not fit the fabric` names what it needs against what the
+preset has: make it smaller or use a larger preset (`--preset medium` for
+`check`, `soc.efpga.preset` of the configuration for `run`).
 
 A design `run` refuses to time (`### RESULT: refused`) fails setup or hold at
 its clock division. Ask for a larger one with `--div`, up to 16, or shorten the

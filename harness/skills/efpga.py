@@ -2,6 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
 """efpga skill — the eFPGA's jobs behind one command.
 
+    mosaic efpga new <name>          <name>.v and <name>_test.c to start from: the
+                                     shell's ports, and a check that passes
     mosaic efpga check <design.v>    a user's design against itself on the fabric,
                                      in minutes, with no test of its own
     mosaic efpga run <design.v>      a user's design in the SoC's fabric, simulated;
@@ -17,12 +19,13 @@ never on an exit code.
 """
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Callable, List, Optional
 
 import yaml
 
-from ..core import REPO_ROOT, SkillResult
+from ..core import REPO_ROOT, SkillResult, user_path
 from .flow_preflight import (Preflight, check_efpga_macro, check_layout_holds_macro,
                              check_pdk, preflight)
 from .flow_runner import FlowRunner
@@ -50,7 +53,53 @@ def _preflight_result(rep: Preflight) -> Optional[SkillResult]:
 
 def _abs(p: Optional[str]) -> Optional[str]:
     """The scripts run from the repository; the user's paths are from theirs."""
-    return str(Path(p).resolve()) if p else None
+    return str(user_path(p)) if p else None
+
+
+#: What `mosaic efpga new` starts from: the example of the user flow.
+EXAMPLE = REPO_ROOT / "tb/efpga/shell_regs.v"
+EXAMPLE_TEST = REPO_ROOT / "tb/efpga/shell_regs_test.c"
+
+
+def new_design(name: str, directory: str = ".") -> SkillResult:
+    """<name>.v and <name>_test.c in ``directory``, the example of the user
+    flow renamed, so a design starts from the shell's ports and a check that
+    passes rather than from the table in docs/efpga.md."""
+    if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name) or name == "top_wrapper":
+        return _refused("refused", [f"{name!r}: the module is named after its file, so the "
+                                    "name must be a Verilog identifier other than top_wrapper "
+                                    "(the shell's)"])
+    where = user_path(directory, output=True)
+    design, test = where / f"{name}.v", where / f"{name}_test.c"
+    existing = [str(p) for p in (design, test) if p.exists()]
+    if existing:
+        return _refused("refused", [f"{p} exists; not overwritten" for p in existing])
+
+    lines = EXAMPLE.read_text().splitlines(keepends=True)
+    body = "".join(line for line in lines
+                   if not line.startswith(("// Copyright", "// SPDX")))
+    body, renamed = re.subn(r"\bmodule shell_regs\b", f"module {name}", body)
+    assert renamed == 1, f"{EXAMPLE} no longer declares module shell_regs"
+    lines = EXAMPLE_TEST.read_text().splitlines(keepends=True)
+    start = next(i for i, line in enumerate(lines) if not line.startswith("//"))
+    run = f"./mosaic efpga run {design} --test {test}"
+    where.mkdir(parents=True, exist_ok=True)
+    design.write_text(
+        f"// {name}: written by ./mosaic efpga new from tb/efpga/shell_regs.v\n"
+        "// (Apache-2.0 WITH SHL-2.1). The shell's TDU ports, task_valid, task_id,\n"
+        "// task_done and task_result, are in docs/efpga.md; tb/efpga/task_count.v uses them.\n"
+        + body)
+    test.write_text(
+        f"// The check of {name}.v that TITAN runs once the design is loaded:\n"
+        f"//   ./mosaic efpga run {name}.v --test {name}_test.c\n"
+        "// It returns 0, or the number of the check that failed. Written by\n"
+        "// ./mosaic efpga new from tb/efpga/shell_regs_test.c (Apache-2.0 WITH SHL-2.1).\n"
+        + "".join(lines[start:]))
+    return SkillResult(ok=True, skill="efpga", summary=f"wrote {design} and {test}",
+                       details={"design": str(design), "test": str(test), "markdown": (
+                           f"Next:\n  ./mosaic efpga check {design}   # against its RTL on the "
+                           f"fabric, minutes\n  {run}   # loaded by the SoC's firmware, "
+                           "about 10 minutes")})
 
 
 def check_designs(designs: List[str], *, preset: str = "small",
@@ -59,6 +108,7 @@ def check_designs(designs: List[str], *, preset: str = "small",
     """tb/efpga/run_diff.sh: each design's RTL and the fabric configured with
     it get the same random stimulus, and every output it has must agree in
     every cycle; with --macro, on the hardened fabric's netlist."""
+    designs, macro = [str(user_path(d)) for d in designs], _abs(macro)
     errors = [f"no design at {d}" for d in designs if not Path(d).is_file()]
     if not (REPO_ROOT / "configs/efpga" / f"{preset}.csv").is_file():
         errors.append(f"no preset {preset} in configs/efpga/")
@@ -89,6 +139,7 @@ def run_design(design: str, *, config: str = DEFAULT_CONFIG,
     which takes the user's C check; one without, as Block A, runs
     tb/mosaic_soc/run_generic.sh, whose hart 0 checks the design's window word 0
     (tb/efpga/shell_regs.v) and takes no user check."""
+    design, config, test, macro, layout = (_abs(p) for p in (design, config, test, macro, layout))
     errors = []
     if not Path(design).is_file():
         errors.append(f"no design at {design}")
@@ -162,6 +213,7 @@ def harden(*, config: str, chip: Optional[str] = None,
     inputs (EFPGA_RESUME of efpga_block.sh, which refuses one made from
     others), and times and simulates it again: hours less after a late
     failure."""
+    config, chip, macro = _abs(config), _abs(chip), _abs(macro)
     for what, p in (("configuration", config), ("slot", chip)):
         if p and not Path(p).is_file():
             return _refused("refused before running", [f"no {what} at {p}"])

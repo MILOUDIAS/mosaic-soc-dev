@@ -13,6 +13,11 @@ and passes only on each runner's verdict line
 ([the skill card](../.claude/skills/efpga/SKILL.md)):
 
 ```bash
+# A design to start from, in this directory: my_design.v with the shell's
+# ports (tb/efpga/shell_regs.v renamed) and my_design_test.c, its check. Both
+# pass as written; edit them from there.
+./mosaic efpga new my_design
+
 # Your design, a module with the shell's ports (see "A user's design"), against
 # its own RTL on the fabric: the same random inputs, every output compared in
 # every cycle (see "A design against its RTL"). No test needed; minutes.
@@ -274,6 +279,12 @@ The pads of the shell are as wide as the design wants, up to the preset's: 8
 for `small`, 16 for `medium`; pad `k` is bit `k`. Every pad beyond the
 design's `io_oeb` is held released.
 
+`./mosaic efpga new <name>` writes `<name>.v`, the example below renamed, and
+`<name>_test.c`, its check, so a design starts from ports that bind and a
+check that passes. Paths given to `./mosaic` are read from the directory it
+is typed in; until 2026-11-28 they were read from the repository, so
+`check my_design.v` typed elsewhere was refused.
+
 `efpga_gen.py --shell <design>.v` reads the ports with Yosys and writes the
 top_wrapper, `<design>.shell.v`, which puts each port bit on the cell and pin
 of the edge the wrapper drives. Without `ack` the shell holds it low, so the
@@ -282,6 +293,11 @@ released; without `task_done` it holds it low, so no task ends. Any other
 output of the fabric a design leaves unbound would follow
 its default route ([Limits](#limits)). `efpga_gen.py --fabric <bundle>/generated/efpga`
 compiles for the fabric already in a SoC's bundle instead of generating one.
+Each design placed prints how much of the fabric it takes (`shell_regs uses
+45 of 64 logic cells`), and `check` and `run` show that line. A design too
+large is refused with what it needs, `big_regs does not fit the fabric: it
+needs 162 FABULOUS_LC and the fabric has 64` (96 flip-flops and their read
+mux on `small`, 2026-11-28), not with the first cell nextpnr could not place.
 The one command from a user's Verilog to a simulation:
 
 ```bash
