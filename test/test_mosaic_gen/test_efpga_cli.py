@@ -48,6 +48,53 @@ def _macro(tmp_path, gate=None, clean=True, name="macro", nl="n1"):
     return d
 
 
+# ── check ────────────────────────────────────────────────────────────
+def test_check_passes_the_designs_and_the_fabric(monkeypatch, tmp_path):
+    monkeypatch.chdir(REPO_ROOT)
+    r = _Runner()
+    assert efpga.check_designs(["tb/efpga/shell_regs.v", "tb/efpga/task_count.v"],
+                               preset="medium", runner=r).ok
+    (flow, kw), = r.calls
+    assert flow == "efpga-diff"
+    assert kw["extra_args"] == [SHELL_REGS, str(REPO_ROOT / "tb/efpga/task_count.v")]
+    assert kw["env"] == {"EFPGA_PRESET": "medium"}
+
+
+def test_check_on_a_macro_runs_its_netlist(monkeypatch, tmp_path):
+    monkeypatch.setattr(efpga, "check_pdk", lambda root, rep: None)
+    macro = _macro(tmp_path)
+    r = _Runner()
+    assert efpga.check_designs([SHELL_REGS], macro=str(macro), runner=r).ok
+    assert r.calls[0][1]["env"] == {"EFPGA_PRESET": "small", "EFPGA_NETLIST": str(macro)}
+
+
+@pytest.mark.parametrize("designs,kwargs,expect", [
+    (["no/such.v"], {}, "no design at no/such.v"),
+    ([SHELL_REGS], {"preset": "huge"}, "no preset huge"),
+])
+def test_what_check_refuses_before_running(designs, kwargs, expect):
+    r = _Runner()
+    result = efpga.check_designs(designs, runner=r, **kwargs)
+    assert not result.ok and not r.calls
+    assert any(expect in e for e in result.errors), result.errors
+
+
+def test_check_refuses_a_macro_of_another_preset(monkeypatch, tmp_path):
+    monkeypatch.setattr(efpga, "check_pdk", lambda root, rep: None)
+    r = _Runner()
+    result = efpga.check_designs([SHELL_REGS], preset="medium", macro=str(_macro(tmp_path)),
+                                 runner=r)
+    assert not result.ok and not r.calls
+    assert any("fabric of small" in e for e in result.errors)
+
+
+def test_check_refuses_a_macro_failing_a_gate(tmp_path):
+    r = _Runner()
+    macro = _macro(tmp_path, gate={k: 1 for k in MACRO_GATE})
+    assert not efpga.check_designs([SHELL_REGS], macro=str(macro), runner=r).ok
+    assert not r.calls
+
+
 # ── run ──────────────────────────────────────────────────────────────
 def test_a_soc_with_sram_runs_the_production_firmware():
     r = _Runner()
@@ -276,6 +323,17 @@ def test_a_failed_generation_stops_the_run(tmp_path):
     assert run.returncode == 1 and "HARDEN FAIL reason=no_bundle" in run.stdout
 
 
+def test_the_sweep_checks_every_example_design_against_the_fabric():
+    """run_diff.sh with no argument checks the examples bound by the shell."""
+    sweep = (REPO_ROOT / "scripts/run_sweep.sh").read_text()
+    line = next(l for l in sweep.splitlines() if '"efpga_diff|' in l)
+    assert line.endswith('|tb/efpga/run_diff.sh"')
+    script = (REPO_ROOT / "tb/efpga/run_diff.sh").read_text()
+    examples = script.split('"$HERE"/{', 1)[1].split("}", 1)[0].split(",")
+    for name in examples:
+        assert (REPO_ROOT / f"tb/efpga/{name}.v").is_file(), name
+
+
 def test_the_sweep_steps_use_the_same_script():
     sweep = (REPO_ROOT / "scripts/run_sweep.sh").read_text()
     for step in ("efpga_block_soc", "efpga_chip"):
@@ -285,6 +343,7 @@ def test_the_sweep_steps_use_the_same_script():
 
 # ── the flows ────────────────────────────────────────────────────────
 @pytest.mark.parametrize("flow,verdict", [
+    ("efpga-diff", "TB PASS diff=small designs=shell_regs simulators=icarus,verilator runs=10"),
     ("efpga-macro", "TB PASS netlist=small tiles=7"),
     ("efpga-harden", "TB PASS block=mosaic_chip_efpga fabric=small"),
 ])

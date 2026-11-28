@@ -1,0 +1,26 @@
+# Copyright 2026 MOSAIC-SoC contributors
+# SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
+#
+# The Python suite (make test) on every push and pull request, in the
+# environment `make venv` builds from util/python-requirements.txt. The
+# simulations, the eFPGA flows and the hardening need the pinned nix shells and
+# hours, so they stay in scripts/run_sweep.sh (docs/verification.md); the tests
+# that need a run directory or a tool not installed here skip and say so.
+name: python
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  pytest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: make venv
+      - run: make test

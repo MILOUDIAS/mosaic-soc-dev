@@ -945,7 +945,7 @@ def cmd_flow_runner(args):
 
 def cmd_efpga(args):
     from .skills import efpga
-    if os.environ.get("MOSAIC_AGENT_TOOL") == "1" and args.efpga_cmd != "run":
+    if os.environ.get("MOSAIC_AGENT_TOOL") == "1" and args.efpga_cmd not in ("check", "run"):
         _print_result(SkillResult(
             ok=False, skill="efpga",
             summary="physical flow requires an explicit user-run command",
@@ -956,7 +956,10 @@ def cmd_efpga(args):
         output = lambda line: _progress("flow_output", line, flow=f"efpga-{args.efpga_cmd}")
     elif not _JSON_MODE:
         output = lambda line: print(f"  │ {line}", flush=True)
-    if args.efpga_cmd == "run":
+    if args.efpga_cmd == "check":
+        result = efpga.check_designs(args.design, preset=args.preset, macro=args.macro,
+                                     on_output=output)
+    elif args.efpga_cmd == "run":
         result = efpga.run_design(args.design, config=args.config, test=args.test,
                                   macro=args.macro, layout=args.layout, div=args.div,
                                   on_output=output)
@@ -965,7 +968,7 @@ def cmd_efpga(args):
     else:
         result = efpga.harden(config=args.config, chip=args.chip, macro=args.macro,
                               tag=args.tag, overwrite=args.overwrite,
-                              on_output=output)
+                              resume=args.resume, on_output=output)
     _print_result(result, verbose=True)
 
 
@@ -1768,6 +1771,15 @@ def main():
     ef = subparsers.add_parser(
         "efpga", help="Run, time and harden designs for the eFPGA (docs/efpga.md)")
     ef_sub = ef.add_subparsers(dest="efpga_cmd", required=True)
+    ef_check = ef_sub.add_parser(
+        "check", help="Verilog designs against themselves on the fabric, RTL and bitstream "
+                      "(minutes; no test needed)")
+    ef_check.add_argument("design", nargs="+",
+                          help="modules named after their files, with the shell's ports")
+    ef_check.add_argument("--preset", default="small",
+                          help="the fabric, configs/efpga/<preset>.csv (default: %(default)s)")
+    ef_check.add_argument("--macro", help="the fabric hardened (mosaic efpga macro): check "
+                                           "on its netlist instead of the RTL")
     ef_run = ef_sub.add_parser(
         "run", help="A Verilog design in the SoC's eFPGA, loaded by its firmware and simulated")
     ef_run.add_argument("design", help="a module named after its file, with the shell's ports")
@@ -1792,6 +1804,9 @@ def main():
     ef_h.add_argument("--tag", help="the run's name (default: the design's name)")
     ef_h.add_argument("--overwrite", action="store_true",
                       help="replace an existing run of that tag")
+    ef_h.add_argument("--resume", action="store_true",
+                      help="keep the run of that tag if laid out from the same inputs, "
+                           "then time it and run its netlist again")
 
     # drc-triage
     dt = subparsers.add_parser("drc-triage", help="Analyze DRC/LVS reports")

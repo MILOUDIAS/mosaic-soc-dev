@@ -63,6 +63,7 @@ STEPS=(
   "efpga_fabric|TB PASS|tb/efpga/run.sh"
   "efpga_wrapper|TB PASS|tb/efpga/run_wrapper.sh"
   "efpga_powerup|TB PASS|tb/efpga/run_powerup.sh"
+  "efpga_diff|^TB PASS diff=small |tb/efpga/run_diff.sh"
   "efpga_soc|^### RESULT: EXIT SUCCESS|tb/mosaic_soc/run_efpga.sh"
   "efpga_design|^### RESULT: EXIT SUCCESS.* with shell_regs.v in its eFPGA, checked by shell_regs_test.c, warm reboots: 1 |MOSAIC_CFG=configs/mosaic_efpga_demo.yaml EFPGA_DESIGN=tb/efpga/shell_regs.v EFPGA_TEST=tb/efpga/shell_regs_test.c WARM_REBOOTS=1 tb/mosaic_soc/run_fw.sh"
   "efpga_log|^### RESULT: EXIT SUCCESS.* with shell_regs.v in its eFPGA, checked by shell_regs_test.c, warm reboots: 0 |MOSAIC_CFG=configs/mosaic_efpga_demo_log.yaml EFPGA_DESIGN=tb/efpga/shell_regs.v EFPGA_TEST=tb/efpga/shell_regs_test.c tb/mosaic_soc/run_fw.sh"
@@ -73,6 +74,7 @@ STEPS=(
   "efpga_blocka|^### RESULT: EXIT SUCCESS.*, shell_regs.v loaded in the eFPGA and checked |MOSAIC_CFG=configs/mosaic_block_efpga.yaml EFPGA_DESIGN=tb/efpga/shell_regs.v tb/mosaic_soc/run_generic.sh"
   "efpga_synth|^SYNTH PASS preset=small |flow/librelane/scripts/efpga_synth.sh small"
   "efpga_netlist|^TB PASS netlist=small |tb/efpga/run_netlist.sh"
+  "efpga_diff_netlist|^TB PASS diff=small netlist=fabric |EFPGA_NETLIST=build/efpga_netlist/fabric tb/efpga/run_diff.sh"
   "efpga_block|^TB PASS block=mosaic_efpga |flow/librelane/scripts/efpga_block.sh build/efpga_netlist/fabric && flow/librelane/scripts/efpga_block_sta.sh build/efpga_netlist/fabric flow/librelane/experimental/final_efpga_block counter8_en bus_regs task_count && tb/efpga/run_block.sh build/efpga_netlist/fabric flow/librelane/experimental/final_efpga_block"
   "efpga_block_soc|^TB PASS block=mosaic_block_efpga |flow/librelane/scripts/efpga_harden.sh build/efpga_netlist/fabric block_efpga configs/mosaic_block_efpga.yaml"
   "efpga_chip|^TB PASS block=mosaic_chip_efpga |EFPGA_CHIP=flow/librelane/slots/slot_1x1_efpga.yaml flow/librelane/scripts/efpga_harden.sh build/efpga_netlist/fabric chip_efpga configs/mosaic_block_efpga.yaml"
@@ -113,12 +115,14 @@ STEPS=(
 # KLayout DRC at 9 GB for about 5 hours with 16 GB swap on the 11.8 GB host.
 # Extraction and LVS add about 12 minutes (3 GB and 1 GB peaks). The netlist
 # bench adds 4 hours 15 minutes.
+# efpga_diff_netlist, after efpga_netlist, checks the example designs against
+# their RTL on the macro's netlist instead of the fabric's RTL.
 # efpga_timed, after those two, times a user's design on that layout in the
 # one-command flow and runs it at the fabric's clock it meets; then a design of
 # 40 LUTs in a row, which needs more than four cycles, at its own; and its
 # control, task_count at 32 MHz (configs/mosaic_efpga_fast.yaml) asked to run at
 # four, must be refused on setup. About an hour.
-OPT_IN="efpga_netlist|efpga_block|efpga_block_soc|efpga_chip|efpga_timed"
+OPT_IN="efpga_netlist|efpga_diff_netlist|efpga_block|efpga_block_soc|efpga_chip|efpga_timed"
 opt_in() { printf '%s' "$1" | grep -qxE "$OPT_IN" && ! printf '%s' "$1" | grep -qxE "${ONLY:-^$}"; }
 
 if [ "$LIST_ONLY" = 1 ]; then

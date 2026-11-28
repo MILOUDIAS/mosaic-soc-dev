@@ -22,7 +22,8 @@
 # flow/librelane/experimental/<DESIGN_NAME>.sv) in that slot's die with its pad
 # ring, by LibreLane's Chip flow: the same steps and checks, with the pads, the seal
 # ring, the fill and the density check added.
-# EFPGA_BLOCK_WRITE_ONLY=1 writes the config and stops. Run:
+# EFPGA_BLOCK_WRITE_ONLY=1 writes the config and stops. EFPGA_RESUME=1 keeps the
+# tag's run if it was laid out from the same inputs, and refuses otherwise. Run:
 # flow/librelane/experimental/runs/<tag>/. docs/efpga.md is the reference.
 set -euo pipefail
 REPO="$(cd "$(dirname "$0")/../../.." && pwd)"
@@ -212,25 +213,42 @@ print(f"### {design}: die {die[0]} x {die[1]} um, east channel {east} um, clock 
 EOF
 [ -z "${EFPGA_BLOCK_WRITE_ONLY:-}" ] || exit 0
 
-# A tag's run starts from nothing: LibreLane would add its steps to an old one's.
-rm -rf "$FLOW/experimental/runs/$TAG" "$FLOW/experimental/final_$TAG"
+# What the layout is made from (layout_inputs.py), taken before it starts and
+# recorded beside its final views once it ends. With EFPGA_RESUME=1 the run of
+# this tag is kept when it was made from the same, and only its verdict below
+# is made again; otherwise, or when anything differs, nothing is laid out.
+python3 flow/librelane/scripts/layout_inputs.py "$REPO" "$FLOW/$CONFIG" "$OUT/filelist.yaml" \
+    "$OUT/lib" "$RUN" > "$OUT/inputs.json"
+RECORD="$FLOW/experimental/final_$TAG/efpga_inputs.json"
+if [ -n "${EFPGA_RESUME:-}" ]; then
+  [ -f "$FLOW/experimental/runs/$TAG/final/metrics.json" ] \
+      || fail "nothing to resume: runs/$TAG has no final metrics"
+  [ -f "$RECORD" ] || fail "cannot resume: final_$TAG records no inputs (a layout that did not end, or one made before 2026-11-28)"
+  why="$(python3 flow/librelane/scripts/layout_inputs.py --compare "$RECORD" "$OUT/inputs.json")" \
+      || fail "cannot resume: runs/$TAG was laid out from other inputs: $why"
+  echo "### resuming: runs/$TAG was laid out from these inputs, so it is kept"
+else
+  # A tag's run starts from nothing: LibreLane would add its steps to an old one's.
+  rm -rf "$FLOW/experimental/runs/$TAG" "$FLOW/experimental/final_$TAG"
 
-# The PDK is the clone's, named on the flow's command line; the user's shell's
-# variables name another.
-env -u PDK_ROOT -u PDK MOSAIC_FILELIST="$OUT/filelist.yaml" \
-    MOSAIC_RESOURCE_CONFIG=experimental/resources_lowmem.yaml \
-    flow/librelane/experimental/run_signoff.sh "$TAG" "$CONFIG"
+  # The PDK is the clone's, named on the flow's command line; the user's shell's
+  # variables name another.
+  env -u PDK_ROOT -u PDK MOSAIC_FILELIST="$OUT/filelist.yaml" \
+      MOSAIC_RESOURCE_CONFIG=experimental/resources_lowmem.yaml \
+      flow/librelane/experimental/run_signoff.sh "$TAG" "$CONFIG"
 
-# Which macro the layout holds, by the views that identify it (MACRO_VIEWS in
-# harness/skills/flow_preflight.py): a design timed with these views and another
-# macro would be timed on a fabric the layout does not hold, which
-# `mosaic efpga run` and mosaic_efpga_design in tb/tools.sh refuse.
-[ ! -d "$FLOW/experimental/final_$TAG" ] || python3 -c 'import json, sys
+  # Which macro the layout holds, by the views that identify it (MACRO_VIEWS in
+  # harness/skills/flow_preflight.py): a design timed with these views and another
+  # macro would be timed on a fabric the layout does not hold, which
+  # `mosaic efpga run` and mosaic_efpga_design in tb/tools.sh refuse.
+  [ ! -d "$FLOW/experimental/final_$TAG" ] || python3 -c 'import json, sys
 sys.path.insert(0, ".")
 from pathlib import Path
 from harness.skills.flow_preflight import macro_views
 json.dump({"macro": sys.argv[1], "views": macro_views(Path(sys.argv[1]))},
           open(sys.argv[2], "w"), indent=1)' "$RUN" "$FLOW/experimental/final_$TAG/efpga_macro.json"
+  [ ! -d "$FLOW/experimental/final_$TAG" ] || cp "$OUT/inputs.json" "$RECORD"
+fi
 
 python3 - "$FLOW/experimental/runs/$TAG" "$TAG" "$SOC" "$CHIP" <<'EOF'
 import json, subprocess, sys

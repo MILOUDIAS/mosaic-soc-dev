@@ -7,13 +7,19 @@ phases that do not exist yet are in [roadmap.md](roadmap.md).
 
 ## Quick start
 
-`./mosaic efpga` does the three jobs, checks what would fail hours later before
-it starts, and passes only on each runner's verdict line
+`./mosaic efpga` checks a design, runs it, builds the fabric's macro and
+hardens a SoC with it. It refuses before starting what would fail hours later,
+and passes only on each runner's verdict line
 ([the skill card](../.claude/skills/efpga/SKILL.md)):
 
 ```bash
-# Your design, a module with the shell's ports (see "A user's design"), loaded
-# by the SoC's firmware from flash and simulated; --test is your C check.
+# Your design, a module with the shell's ports (see "A user's design"), against
+# its own RTL on the fabric: the same random inputs, every output compared in
+# every cycle (see "A design against its RTL"). No test needed; minutes.
+./mosaic efpga check my_design.v
+
+# The design loaded by the SoC's firmware from flash and simulated; --test is
+# your C check.
 ./mosaic efpga run my_design.v --test my_design_test.c
 
 # Physical, hours: the fabric's macro, then Block A's SoC around it as a block
@@ -30,7 +36,14 @@ it starts, and passes only on each runner's verdict line
 ```
 
 A layout records the macro it was hardened with, and `run` refuses a layout
-with another macro, whose fabric the design would be timed on instead.
+with another macro, whose fabric the design would be timed on instead. It also
+records what it was made from (`efpga_inputs.json`, written by
+`flow/librelane/scripts/layout_inputs.py`): the flow configuration, every
+source and header, the macro's liberty files and views, and the flow's own
+files. After a failure past the layout, `harden --resume` keeps the layout
+when none of these changed, refuses it otherwise and names what changed, and
+then times the designs and runs the netlist bench again. A layout made before
+2026-11-28 records none and cannot be resumed.
 `final_block_efpga` predates the record and holds the macro of 2026-10-31, not
 the one `efpga macro` builds now.
 
@@ -51,7 +64,8 @@ tasks through the TDU. The configuration key `soc.efpga` puts it in the SoC:
 | The tool shell | `nix develop .#efpga` (`flake.nix`, `util/efpga-requirements.txt`) |
 | The wrapper: loader and unload, isolation, bus timeout, the TDU's worker slot | `hw/efpga/mosaic_efpga.sv`; the TDU's pop for it in `hw/tdu/rtl/tdu.sv` |
 | The key, and a SoC that has it | `soc.efpga` in `util/mosaic_gen/core_registry.py`; `configs/mosaic_efpga_demo.yaml` |
-| Five user designs, and the benches of the fabric and of the wrapper | `tb/efpga/` |
+| Eight user designs, and the benches of the fabric and of the wrapper | `tb/efpga/` |
+| The check of a design against its RTL on the fabric | `./mosaic efpga check`; `tb/efpga/run_diff.sh`, `tb_efpga_diff.sv`, `diff_designs.py`, `load_bitstream.svh` |
 | The driver, with a task through the TDU, and the load at cold boot | `sw/firmware/common/efpga.h`; `cold_boot.c` and `util/mosaic_gen/pack_flash.py --efpga` |
 | The shell, and the command from a user's Verilog to a simulation, which times the design on a hardened fabric | `efpga_gen.py --shell`; `EFPGA_DESIGN=<design>.v tb/mosaic_soc/run_fw.sh`, `EFPGA_MACRO`, `EFPGA_VIEWS`, `EFPGA_DIV`; `mosaic_efpga_design` in `tb/tools.sh` |
 | The firmware and the runner of the SoC test | `tb/mosaic_soc/prog_efpga/`, `tb/mosaic_soc/run_efpga.sh` |
@@ -60,8 +74,8 @@ tasks through the TDU. The configuration key `soc.efpga` puts it in the SoC:
 | The wrapper and the macro hardened as one block, its timing and its bench | `flow/librelane/scripts/efpga_block.sh`, `efpga_block_sta.sh`; `tb/efpga/run_block.sh`, `tb_efpga_block.sv` |
 | Block A's SoC with the fabric, its RTL test, and the same hardening, timing and bench with the macro in it | `configs/mosaic_block_efpga.yaml`, `flow/librelane/experimental/mosaic_block_efpga.sv`; `EFPGA_DESIGN` of `tb/mosaic_soc/run_generic.sh`; `efpga_block.sh` with a SoC configuration, `gen_filelist.py --efpga-macro`; `tb/efpga/run_soc_block.sh`, `tb_efpga_soc.sv` |
 | The same SoC with its own GF180MCU pad ring and a wafer.space 1x1 slot | `flow/librelane/experimental/mosaic_chip_efpga.sv`, `chip.sdc`, `pdn_chip.tcl`; `flow/librelane/slots/slot_1x1_efpga.yaml`; `EFPGA_CHIP` of `efpga_block.sh`; pad models in `tb/efpga/gf180_pads.sv` |
-| One command for the three jobs, and its checks | `./mosaic efpga run`, `macro`, `harden` (`harness/skills/efpga.py`); `./mosaic flow-preflight efpga`; `flow/librelane/scripts/efpga_harden.sh` |
-| The regression steps | `efpga_fabric`, `efpga_wrapper`, `efpga_powerup`, `efpga_soc`, `efpga_design`, `efpga_log`, `efpga_floonoc`, `efpga_serv`, `efpga_medium`, `efpga_task`, `efpga_blocka`, `efpga_synth`, and `efpga_netlist`, `efpga_block`, `efpga_block_soc`, `efpga_chip` and `efpga_timed`, run only when named, in `scripts/run_sweep.sh` |
+| One command for the four jobs, and its checks | `./mosaic efpga check`, `run`, `macro`, `harden` (`harness/skills/efpga.py`); `./mosaic flow-preflight efpga`; `flow/librelane/scripts/efpga_harden.sh` |
+| The regression steps | `efpga_fabric`, `efpga_wrapper`, `efpga_powerup`, `efpga_diff`, `efpga_soc`, `efpga_design`, `efpga_log`, `efpga_floonoc`, `efpga_serv`, `efpga_medium`, `efpga_task`, `efpga_blocka`, `efpga_synth`, and `efpga_netlist`, `efpga_diff_netlist`, `efpga_block`, `efpga_block_soc`, `efpga_chip` and `efpga_timed`, run only when named, in `scripts/run_sweep.sh` |
 
 Block A's SoC with the fabric of `small` as a macro has a layout that is clean in
 every signoff check and accepted by MOSAIC's PPA gate, on which the designs meet
@@ -742,6 +756,79 @@ fabric that works only from one of them fails in the other. Only the Icarus
 runs show that the reset at start-up brings the counter out of an unknown
 state: in Verilator the counter starts at 0 without it. The reset in cycle
 400, from a count of 133, is compared in both simulators.
+
+### A design against its RTL
+
+`./mosaic efpga check my_design.v` (`tb/efpga/run_diff.sh`) checks a design
+bound by the shell with no test of its own. It compiles the design for the
+preset's fabric and builds `tb_efpga_diff.sv`, which drives the design's RTL
+and the fabric core configured with it with the same random inputs on every
+port of the shell. Every output the design has must be equal at the end of
+every cycle. The bench binds the fabric's edges as the wrapper does
+(`ctl`, `wdata`, `rdata` and `task_result` on the east rows, `ack` and
+`task_done` on `FAB2RAM_C`, the pads on the west), and compares the outputs
+a design lacks as the shell holds them: `ack` and `task_done` at 0, every pad
+beyond `io_oeb` released. One build holds every design of the run as a
+reference (`diff_designs.vh`, from the ports `efpga_gen.py` read), and
+`+design=<n>` picks the one compared.
+
+The stimulus changes after each falling edge and now and then holds for up to
+eight cycles. `addr` is one of the words 0 to 3 half the time, `wdata` is all
+zeros or all ones a quarter of the time, `task_id` is `0xFFFF` one time in
+eight, and `rst_n` is low in cycles 0 to 3, then one cycle in 64. A design with
+`rst_n` is compared from cycle 4. A bit the reference holds at `x` (Icarus,
+before a reset) is not compared. A run passes only if no compared bit
+differed and at least one of them changed; one where none changes fails as
+`vacuous`. Each pass line gives how many compared output bits changed.
+
+Each design runs at three seeds in Verilator and at the first in Icarus,
+whose value is its start at `x`, and which takes 17 s a run against
+Verilator's 3. Two negative controls per design must fail with
+`output_mismatch`: no bitstream, and the next design's bitstream against this
+design's reference. `TB PASS diff=` is printed once, after every run gave its
+expected result, under `run_case`'s rules ([The fabric alone](#the-fabric-alone)).
+`EFPGA_PRESET=medium` (`--preset medium`) checks on the 8x8 fabric, and
+`EFPGA_NETLIST=build/efpga_netlist/fabric` (`--macro`) on the hardened fabric's
+netlist, in Verilator only and at one seed (`DIFF_SEEDS`; sweep step
+`efpga_diff_netlist`, run only when named).
+
+The examples are the three designs of `tb/efpga/` bound by the shell
+(`shell_regs`, `task_count`, `long_chain`) and three written for this check:
+`pad_dir.v`, the pads as general-purpose I/O whose output enables change at run
+time; `alu_regs.v`, two 8-bit operands, their sum and `A < B`, for the carry
+chain; and `task_fsm.v`, tasks of `task_id[2:0] + 1` cycles that sum their ids.
+`alu_regs` first had a difference, `A == B` and a readback of both operands
+too, and did not fit: 81, then 66 of the 64 logic cells of `small`. On
+2026-11-28, sweep step `efpga_diff` passed in 575 s, 48 runs:
+
+| Design | Output bits compared | Changed (seed 1) |
+|---|---|---|
+| `shell_regs` | 50 | 41 |
+| `task_count` | 42 | 23 |
+| `long_chain` | 42 | 2 (`ack` and `rdata[0]`, its only outputs) |
+| `pad_dir` | 50 | 25 |
+| `alu_regs` | 42 | 10 |
+| `task_fsm` | 42 | 28 (27 in Verilator) |
+
+The same day, `medium` passed the same 48 runs in 82 minutes. Every design
+changed as many bits as on `small`, of 8 more compared, for the 8 more pads.
+`long_chain` alone takes about 150 s a run in Verilator, because each change of
+`wdata` settles through 24 LUTs, so `run_diff.sh` gives a run 600 s. The
+netlist of the hardened `small` (`build/efpga_netlist/fabric`, sweep step
+`efpga_diff_netlist`) passed 18 runs in Verilator in 25 minutes, with the counts
+of the RTL.
+
+The first version loaded each bitstream in its file's order. In Verilator,
+`task_count`, `pad_dir` and `alu_regs` then stopped while loading, on
+`DIDNOTCONVERGE`: a configuration half written oscillates, as
+[the order of the frames](#the-order-of-the-frames) found with `bus_regs`.
+Icarus passed them. The bench now loads the stream the wrapper's loader
+takes (`.hex`, `load_bitstream.svh`), whose four passes avoid those states.
+
+Faults it finds: 20 bits set in the bitstream of `shell_regs`, picked at
+random, each flipped alone and loaded in file order in Verilator. 16 runs
+failed with `output_mismatch`, and the 4 whose bit was in a frame header with
+`strobe_lines_not_all_pulsed`. None passed.
 
 ### The wrapper alone
 

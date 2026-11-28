@@ -242,6 +242,21 @@ FLOWS: Dict[str, Dict[str, Any]] = {
         "evidence": False,
         "timeout": 900,
     },
+    # Designs bound by the shell, each against itself on the fabric: their RTL
+    # and the fabric configured with them, the same random stimulus, every
+    # output equal in every cycle (`mosaic efpga check`). The designs follow
+    # as arguments; EFPGA_PRESET and EFPGA_NETLIST in the environment.
+    "efpga-diff": {
+        "cmd": ["bash", "tb/efpga/run_diff.sh"],
+        "marker": r"^TB PASS diff=",
+        "description": "eFPGA designs, RTL against the fabric configured with them",
+        "effect": "execute",
+        "cost": "minutes",
+        "scopes": ["testbench", "simulation", "integration", "physical"],
+        "approval": False,
+        "evidence": False,
+        "timeout": 2 * 3600,      # a netlist's build and runs; the RTL takes minutes
+    },
     # ── generator/config pytests ──
     # Gate-level simulation of the ROUTED netlist. Registered as a flow, and
     # required for a physical claim, because of what 2026-08-12 established:

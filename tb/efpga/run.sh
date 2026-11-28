@@ -70,12 +70,12 @@ SRC="$FABRIC tb/efpga/counter8_en.v tb/efpga/tb_efpga_fabric.sv"
 echo "### [2/3] building the bench ($DEFS) ..."
 if [ "$SIMS" != verilator ]; then
   iverilog -V | sed -n 1p
-  iverilog -g2012 -s tb_efpga_fabric $DEFS -I "$OUT" -o "$OBJ/tb.vvp" $SRC
+  iverilog -g2012 -s tb_efpga_fabric $DEFS -I "$OUT" -I "$HERE" -o "$OBJ/tb.vvp" $SRC
 fi
 # -O0 for the model's C++: each run lasts under a second, -O1 triples the build.
 # -Wno-cpp: glibc's "_FORTIFY_SOURCE requires compiling with optimization".
 verilator --binary -j "${VJOBS:-0}" --timing --timescale 1ns/1ps \
-  --top-module tb_efpga_fabric --Mdir "$OBJ/verilator" -o Vtb_efpga_fabric $DEFS -I"$OUT" \
+  --top-module tb_efpga_fabric --Mdir "$OBJ/verilator" -o Vtb_efpga_fabric $DEFS -I"$OUT" -I"$HERE" \
   -Wno-fatal -Wno-UNOPTFLAT -Wno-TIMESCALEMOD -MAKEFLAGS OPT_FAST=-O0 -CFLAGS -Wno-cpp $SRC
 
 echo "### [3/3] running ..."

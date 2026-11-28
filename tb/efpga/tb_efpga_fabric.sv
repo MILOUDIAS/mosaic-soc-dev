@@ -2,10 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
 //
 // The FABulous fabric core `eFPGA` simulated alone, configured with a real
-// bitstream. The bench is the configuration loader: it parses a bit_gen .bin
-// file and drives FrameData / FrameStrobe itself, as the loader of
-// hw/efpga/mosaic_efpga.sv does with the frames in another order.
-// FABulous's eFPGA_top and its configuration logic are not compiled.
+// bitstream, which the bench loads itself (tb/efpga/load_bitstream.svh).
 //
 // The fabric is the `small` preset (8 pads); the user design is counter8_en.
 // The geometry comes from the generated RTL (tb/efpga/run.sh passes it):
@@ -31,11 +28,6 @@ module tb_efpga_fabric;
     localparam int FBPR = `FBPR;
     localparam int MFPC = `MFPC;
     localparam int PADS = 2 * ROWS;  // two W_IO pads per row
-    // The bitstream format of bit_gen (FABulous's ConfigFSM reads the same).
-    localparam logic [31:0] SYNC = 32'hFAB0_FAB1;
-    localparam int COL_W = 5;  // column of a frame: header[31:27]
-    localparam int DESYNC_BIT = 20;  // header bit that ends the bitstream
-    localparam int MAX_BYTES = 65536;
     localparam int CYCLES = 600;
     localparam logic [7:0] FINAL = 8'd199;  // the count after the stimulus below
 
@@ -68,73 +60,22 @@ module tb_efpga_fabric;
     wire [7:0] T_gold = ~oeb_gold;  // the pad cell inverts the output enable
 
     always #5 clk_free = ~clk_free;
-
-    logic [7:0] bs[MAX_BYTES];
-    logic [8*1024-1:0] bs_path;  // a shorter vector silently truncates a long path
-    int fd, nbytes, nwords, w, col, frames, errors, oe_errors;
-    logic [31:0] hdr;
-    logic [MFPC*COLS-1:0] strobed = '0;  // every strobe line the loader pulsed
-
-    function automatic logic [31:0] word(input int idx);
-        return {bs[4*idx], bs[4*idx+1], bs[4*idx+2], bs[4*idx+3]};  // big-endian
-    endfunction
+    int errors, oe_errors;
 
     task automatic fail(input logic [8*32-1:0] reason);
         $display("TB FAIL reason=%0s t=%0t", reason, $time);
         $fatal(1, "TB FAIL");
     endtask
 
-    // One frame at the core boundary: FrameData stable, then the strobe bits of
-    // one column high, then low, with FrameData held across the falling edge.
-    // The configuration cells are latches, transparent while their strobe is 1.
-    task automatic load_bitstream;
-        w = 0;
-        while (w < nwords && word(w) !== SYNC) w++;
-        if (w >= nwords) fail("no_sync_word");
-        w++;
-        if (w >= nwords) fail("no_desync_word");
-        hdr = word(w);
-        while (hdr[DESYNC_BIT] !== 1'b1) begin
-            if (w + ROWS >= nwords) fail("truncated_frame");
-            col = hdr >> (32 - COL_W);
-            if (col >= COLS) fail("column_out_of_range");
-            // First data word -> row Y<ROWS>, last -> row Y1. Y0 and Y<ROWS+1>
-            // are the terminal rows and hold no configuration.
-            for (int r = ROWS; r >= 1; r--) FrameData[FBPR*r+:FBPR] = word(w + 1 + ROWS - r);
-            #2 FrameSelect[MFPC*col+:MFPC] = hdr[MFPC-1:0];
-            strobed |= FrameSelect;
-            #4 FrameSelect = '0;
-            #2 frames++;
-            w += 1 + ROWS;
-            if (w >= nwords) fail("no_desync_word");
-            hdr = word(w);
-        end
-    endtask
+    `include "load_bitstream.svh"
 
     initial begin
-        frames = 0;
         errors = 0;
         oe_errors = 0;
         if (PADS != 8) fail("bench_needs_8_pads");
         clk_en = $test$plusargs("clk_during_cfg");
         #20;
-        if ($test$plusargs("no_bitstream")) begin
-            $display("negative control: no bitstream loaded");
-        end else begin
-            if (!$value$plusargs("bitstream=%s", bs_path)) fail("no_bitstream_plusarg");
-            fd = $fopen(bs_path, "rb");
-            if (fd == 0) fail("cannot_open_bitstream");
-            nbytes = $fread(bs, fd);
-            $fclose(fd);
-            nwords = nbytes / 4;
-            if (nbytes <= 0 || nbytes % 4 != 0) fail("bitstream_size");
-            load_bitstream();
-            $display("loaded %0d frames from %0d bytes", frames, nbytes);
-            // Every latch is enabled by one strobe line of its column and every
-            // frame carries all rows, so once every strobe line was pulsed every
-            // latch was written: the result cannot depend on the power-up state.
-            if (strobed !== '1) fail("strobe_lines_not_all_pulsed");
-        end
+        load_from_plusargs();
 
         // Release the user design: clock on, counter enabled and in reset.
         @(negedge clk_free);

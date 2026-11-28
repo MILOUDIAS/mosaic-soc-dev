@@ -1,13 +1,15 @@
 # Copyright 2026 MOSAIC-SoC contributors
 # SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
-"""efpga skill — the eFPGA's three jobs behind one command.
+"""efpga skill — the eFPGA's jobs behind one command.
 
+    mosaic efpga check <design.v>    a user's design against itself on the fabric,
+                                     in minutes, with no test of its own
     mosaic efpga run <design.v>      a user's design in the SoC's fabric, simulated;
                                      with --macro (and --layout) timed first
     mosaic efpga macro               the fabric hardened and stitched into a macro
     mosaic efpga harden --config X   the SoC with that macro, as a block or chip
 
-Each job was a script with up to a dozen EFPGA_* variables (docs/efpga.md). This
+Each job is a script with up to a dozen EFPGA_* variables (docs/efpga.md). This
 module only translates named options into those scripts' inputs, checks what a
 run of hours would otherwise find out late (flow_preflight, stage `efpga`), and
 runs them as flow-runner flows, so each passes on its runner's verdict line,
@@ -49,6 +51,31 @@ def _preflight_result(rep: Preflight) -> Optional[SkillResult]:
 def _abs(p: Optional[str]) -> Optional[str]:
     """The scripts run from the repository; the user's paths are from theirs."""
     return str(Path(p).resolve()) if p else None
+
+
+def check_designs(designs: List[str], *, preset: str = "small",
+                  macro: Optional[str] = None, runner: Optional[FlowRunner] = None,
+                  on_output: Optional[Callable[[str], None]] = None) -> SkillResult:
+    """tb/efpga/run_diff.sh: each design's RTL and the fabric configured with
+    it get the same random stimulus, and every output it has must agree in
+    every cycle; with --macro, on the hardened fabric's netlist."""
+    errors = [f"no design at {d}" for d in designs if not Path(d).is_file()]
+    if not (REPO_ROOT / "configs/efpga" / f"{preset}.csv").is_file():
+        errors.append(f"no preset {preset} in configs/efpga/")
+    rep = Preflight(stage="efpga")
+    if macro:
+        check_efpga_macro(Path(macro).resolve(), rep, current=False)
+        check_pdk(REPO_ROOT, rep)
+        errors += rep.blocking
+        if preset != "small":  # tb/efpga/run_netlist.sh hardens small alone
+            errors.append(f"--macro is the fabric of small; a check of {preset} runs its RTL")
+    if errors:
+        return _refused("refused before running", errors)
+    env = {"EFPGA_PRESET": preset}
+    if macro:
+        env["EFPGA_NETLIST"] = _abs(macro)
+    return (runner or FlowRunner()).run("efpga-diff", extra_args=[_abs(d) for d in designs],
+                                        env=env, on_output=on_output)
 
 
 def run_design(design: str, *, config: str = DEFAULT_CONFIG,
@@ -127,9 +154,14 @@ def default_tag(config: str, chip: Optional[str]) -> str:
 
 def harden(*, config: str, chip: Optional[str] = None,
            macro: str = DEFAULT_MACRO, tag: Optional[str] = None,
-           overwrite: bool = False, runner: Optional[FlowRunner] = None,
+           overwrite: bool = False, resume: bool = False,
+           runner: Optional[FlowRunner] = None,
            on_output: Optional[Callable[[str], None]] = None) -> SkillResult:
-    """flow/librelane/scripts/efpga_harden.sh: layout, timing, netlist bench."""
+    """flow/librelane/scripts/efpga_harden.sh: layout, timing, netlist bench.
+    ``resume`` keeps the layout of ``tag`` when it was made from the same
+    inputs (EFPGA_RESUME of efpga_block.sh, which refuses one made from
+    others), and times and simulates it again: hours less after a late
+    failure."""
     for what, p in (("configuration", config), ("slot", chip)):
         if p and not Path(p).is_file():
             return _refused("refused before running", [f"no {what} at {p}"])
@@ -137,14 +169,20 @@ def harden(*, config: str, chip: Optional[str] = None,
     rep = preflight("efpga", soc_config=_abs(config), tag=tag,
                     macro=_abs(macro), chip=bool(chip))
     run_dir = REPO_ROOT / "flow/librelane/experimental/runs" / tag
-    if run_dir.exists() and not overwrite:
+    if resume and overwrite:
+        rep.blocking.append(f"--resume keeps runs/{tag}, --overwrite replaces it: one of them")
+    elif resume and not run_dir.exists():
+        rep.blocking.append(f"--resume: there is no runs/{tag} to resume")
+    elif run_dir.exists() and not overwrite and not resume:
         rep.blocking.append(
             f"runs/{tag} exists and efpga_block.sh deletes it first; pass "
-            "--overwrite to replace it, or --tag for a new run")
+            "--resume to keep its layout, --overwrite to replace it, or --tag for a new run")
     refused = _preflight_result(rep)
     if refused:
         return refused
     env = {"EFPGA_CHIP": _abs(chip)} if chip else {}
+    if resume:
+        env["EFPGA_RESUME"] = "1"
     result = (runner or FlowRunner()).run(
         "efpga-harden", extra_args=[_abs(macro), tag, _abs(config)], env=env,
         on_output=on_output)

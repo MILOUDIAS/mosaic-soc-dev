@@ -33,7 +33,7 @@ line a runner prints on failure, so there the exit status decides.
 | `tb/floonoc/` | the OBI and AXI bridges, then the generated network on chip | cocotb + Verilator | `tb/floonoc/cocotb/run.sh`, `tb/floonoc/cocotb/run.sh stage2` |
 | `tb/tl_obi/` | the TileLink to OBI bridge used by Rocket and BOOM | Verilator | `tb/tl_obi/run.sh` |
 | `tb/sci/<core>/` | one SCI wrapper with its core: dormancy, wake, execution | Verilator | `tb/sci/<core>/run.sh` (serv, fazyrv, picorv32, hazard3) |
-| `tb/efpga/` | a generated eFPGA fabric alone, configured with a real bitstream; then the wrapper that makes it a bus peripheral and a worker of the TDU, with the bench as bus master and as the TDU ([efpga.md](efpga.md)); the wrapper out of power-up, with a stand-in for the fabric whose outputs toggle at random; with `EFPGA_NETLIST`, the first two on the hardened fabric macro, in Verilator only (`efpga_netlist`, [efpga.md](efpga.md#hardening-for-gf180mcu)) | Icarus Verilog and Verilator | `tb/efpga/run.sh`, `tb/efpga/run_wrapper.sh`, `tb/efpga/run_powerup.sh` |
+| `tb/efpga/` | a generated eFPGA fabric alone, configured with a real bitstream; then the wrapper that makes it a bus peripheral and a worker of the TDU, with the bench as bus master and as the TDU ([efpga.md](efpga.md)); the wrapper out of power-up, with a stand-in for the fabric whose outputs toggle at random; with `EFPGA_NETLIST`, the first two on the hardened fabric macro, in Verilator only (`efpga_netlist`, [efpga.md](efpga.md#hardening-for-gf180mcu)); any design bound by the shell against its own RTL on the fabric, with random stimulus (`efpga_diff`, [efpga.md](efpga.md#a-design-against-its-rtl)) | Icarus Verilog and Verilator | `tb/efpga/run.sh`, `tb/efpga/run_wrapper.sh`, `tb/efpga/run_powerup.sh`, `tb/efpga/run_diff.sh` |
 | `tb/mosaic/` | the generated `cpu_subsystem` with three serial cores and per-hart memories | Verilator; cocotb for the wake loop | `tb/mosaic/run.sh`, `tb/mosaic/cocotb/run.sh` |
 | `tb/mosaic_soc/` | the complete generated SoC | Verilator | see below |
 | `tb/gls/` | the placed-and-routed netlist | Icarus Verilog | `tb/gls/run_gls.sh` |
@@ -64,7 +64,7 @@ MOSAIC_CFG=configs/mosaic_picorv32.yaml tb/mosaic_soc/run_generic.sh
 ./mosaic flow-runner run tb-soc-generic    --config configs/mosaic_picorv32.yaml
 ```
 
-`./mosaic flow-runner list` prints all 23 registered flows. A flow run outside a
+`./mosaic flow-runner list` prints all 24 registered flows. A flow run outside a
 Nix shell enters `nix develop .#sim` by itself, except the hardening flows, the
 Python suite and gate-level simulation.
 
@@ -72,12 +72,13 @@ Python suite and gate-level simulation.
 
 `scripts/run_sweep.sh` runs every suite in sequence: the Python suite, the
 `tb-matrix` validation tier, the subsystem benches, the wrapper benches, the
-twelve eFPGA steps, the wake demonstration on each fabric and for each wrapped
+thirteen eFPGA steps, the wake demonstration on each fabric and for each wrapped
 core, the multiprocessor demonstration on each fabric, the firmware run, and
-the Block A checks including gate-level simulation. It has 50 steps. Five of
+the Block A checks including gate-level simulation. It has 52 steps. Six of
 them run only when named. `efpga_netlist` hardens the fabric of `small`, times
 it and the bench designs at nine corners and simulates its netlist, about 4
-hours. `efpga_block`, after it, hardens the wrapper with that macro as one block,
+hours. `efpga_diff_netlist`, after it, checks the example designs against their
+RTL on that netlist, 25 minutes. `efpga_block`, after it, hardens the wrapper with that macro as one block,
 times the designs on that layout and simulates its netlist, about 1 hour.
 `efpga_block_soc` does the same with Block A's SoC around the macro
 (`configs/mosaic_block_efpga.yaml`), and `efpga_chip` with that SoC as a chip
@@ -188,12 +189,17 @@ make test                                  # or:
 python3 -m pytest test/test_mosaic_gen -q
 ```
 
+`.github/workflows/python.yml` runs `make venv` and `make test` on every push
+and pull request, on Ubuntu 24.04 with Python 3.13. The simulations and the
+flows need the pinned nix shells and hours, so they stay in
+`scripts/run_sweep.sh`.
+
 The suite covers configuration validation, template rendering, the software
 layout, the harness gates, the physical models, the evidence parsers, and the
 eFPGA generator's tool pins, PDK isolation and frame order (with fake tools:
-no test runs FABulous). The
-measured result on this tree, in `nix develop .#sim`, is **1968 passed and 93
-skipped**; outside it the pinned Verilator is missing and one more is skipped. Most skipped
+no test runs FABulous). On
+2026-11-28 this tree gave **2057 passed and 94 skipped** outside `nix develop
+.#sim`, where the pinned Verilator is missing and one test more is skipped. Most skipped
 tests need hardening run trees or a PDK clone that are not in version control.
 One is skipped when no `riscv64-unknown-elf-gcc` is on the host, and
 `test_socview.py` adds one test per bundle under `build/mosaic/` whose
