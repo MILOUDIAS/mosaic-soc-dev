@@ -287,6 +287,33 @@ FLOWS: Dict[str, Dict[str, Any]] = {
         "evidence": False,
         "timeout": 7200,
     },
+    # ── eFPGA physical flows (`mosaic efpga macro|harden` call these) ──
+    # Each passes on its runner's own verdict line, the success marker of its
+    # sweep step in scripts/run_sweep.sh, never on the exit code alone.
+    "efpga-macro": {
+        "cmd": ["bash", "tb/efpga/run_netlist.sh"],
+        "marker": r"^TB PASS netlist=",
+        "description": "eFPGA fabric hardened as tiles and stitched into a macro, netlist simulated",
+        "effect": "execute",
+        "cost": "hours",
+        "scopes": ["physical"],
+        "approval": True,
+        "evidence": False,
+        "timeout": 8 * 3600,      # 4 h 32 measured on 2026-11-24
+    },
+    "efpga-harden": {
+        # The macro, tag and SoC configuration follow as arguments, and
+        # EFPGA_CHIP in the environment makes it a chip (`mosaic efpga harden`).
+        "cmd": ["bash", "flow/librelane/scripts/efpga_harden.sh"],
+        "marker": r"^TB PASS block=",
+        "description": "SoC with the eFPGA macro hardened as a block or chip, timed, netlist simulated",
+        "effect": "execute",
+        "cost": "hours",
+        "scopes": ["physical"],
+        "approval": True,
+        "evidence": False,
+        "timeout": 20 * 3600,     # chip: 9 h layout, 4 h 15 bench, measured
+    },
     "pytest": {
         "cmd": ["python3", "-m", "pytest", "test/test_mosaic_gen", "-q"],
         "description": "Config-system + harness pytest suites",
@@ -572,6 +599,9 @@ class FlowRunner:
             metrics.update(_parse_cocotb_result(combined_output))
 
         metrics.update(_parse_make_output(combined_output))
+        if spec.get("marker"):
+            metrics["marker_found"] = bool(
+                re.search(spec["marker"], combined_output, re.M))
 
         report = RunReport(
             skill="flow-runner",
@@ -593,6 +623,8 @@ class FlowRunner:
             ok = ok and bool(metrics["exit_success"])
         if "all_pass" in metrics:
             ok = ok and bool(metrics["all_pass"])
+        if "marker_found" in metrics:
+            ok = ok and metrics["marker_found"]
 
         # Fail-closed evidence gate: a flow that declares
         # required evidence and does not produce it did NOT pass — the

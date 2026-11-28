@@ -1,0 +1,344 @@
+# Copyright 2026 MOSAIC-SoC contributors
+# SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
+"""`mosaic efpga`: what each option becomes, what is refused before a run, and
+the checks of preflight's `efpga` stage, each bought with a run that found the
+same thing out late (2026-11-23..26)."""
+from __future__ import annotations
+
+import json
+
+import pytest
+
+import harness.skills.flow_runner as fr
+from harness.core import REPO_ROOT, SkillResult
+from harness.skills import efpga
+from harness.skills.flow_preflight import (
+    MACRO_GATE, NEEDS_MEM_GB, Preflight, check_efpga_macro,
+    check_layout_holds_macro, check_memory, macro_views, preflight)
+
+SHELL_REGS = str(REPO_ROOT / "tb/efpga/shell_regs.v")
+SHELL_TEST = str(REPO_ROOT / "tb/efpga/shell_regs_test.c")
+DEMO = str(REPO_ROOT / "configs/mosaic_efpga_demo.yaml")
+BLOCK_A = str(REPO_ROOT / "configs/mosaic_block_efpga.yaml")
+SLOT = str(REPO_ROOT / "flow/librelane/slots/slot_1x1_efpga.yaml")
+
+
+class _Runner:
+    """Records the flow it is asked for instead of running it."""
+
+    def __init__(self):
+        self.calls = []
+
+    def run(self, flow, **kwargs):
+        self.calls.append((flow, kwargs))
+        return SkillResult(ok=True, skill="flow-runner", summary="recorded",
+                           details={})
+
+
+def _macro(tmp_path, gate=None, clean=True, name="macro", nl="n1"):
+    d = tmp_path / name
+    d.mkdir()
+    views = "macro/fabric/final_views/"
+    (d / "manifest.json").write_text(json.dumps(
+        {"fabric_macro": {"clean": clean,
+                          "gate": {k: 0 for k in MACRO_GATE} if gate is None else gate},
+         "outputs": {views + "def/eFPGA.def": "d", views + "lef/eFPGA.lef": "l",
+                     views + "nl/eFPGA.nl.v": nl,
+                     views + "gds/eFPGA.gds": f"dates-{name}"}}))
+    return d
+
+
+# ── run ──────────────────────────────────────────────────────────────
+def test_a_soc_with_sram_runs_the_production_firmware():
+    r = _Runner()
+    assert efpga.run_design(SHELL_REGS, config=DEMO, test=SHELL_TEST,
+                            div=3, runner=r).ok
+    (flow, kw), = r.calls
+    assert flow == "tb-soc-fw"
+    assert kw["config"] == DEMO
+    assert kw["env"] == {"EFPGA_DESIGN": SHELL_REGS, "EFPGA_TEST": SHELL_TEST,
+                         "EFPGA_DIV": "3"}
+
+
+def test_a_soc_without_sram_runs_the_generic_bench():
+    """Block A has sram_kb 0: run_fw.sh cannot run there (run_generic.sh's
+    header), and the sweep runs it with run_generic.sh (efpga_blocka)."""
+    r = _Runner()
+    assert efpga.run_design(SHELL_REGS, config=BLOCK_A, runner=r).ok
+    assert r.calls[0][0] == "tb-soc-generic"
+
+
+def test_paths_are_made_absolute_for_the_scripts(monkeypatch, tmp_path):
+    """The flows run from the repository; `./mosaic` is called from anywhere."""
+    monkeypatch.chdir(REPO_ROOT)
+    r = _Runner()
+    efpga.run_design("tb/efpga/shell_regs.v", config="configs/mosaic_efpga_demo.yaml",
+                     runner=r)
+    env = r.calls[0][1]["env"]
+    assert env["EFPGA_DESIGN"] == SHELL_REGS
+    assert r.calls[0][1]["config"] == DEMO
+
+
+@pytest.mark.parametrize("kwargs,expect", [
+    (dict(design="nope.v"), "no design at nope.v"),
+    (dict(config=BLOCK_A, test=SHELL_TEST), "takes no --test"),
+    (dict(layout="x"), "give --macro"),
+    (dict(div=17), "one cycle in 1 to 16"),
+    (dict(config=str(REPO_ROOT / "configs/mosaic_tapeout_ultra.yaml")), "has no eFPGA"),
+])
+def test_what_run_refuses_before_running(kwargs, expect):
+    r = _Runner()
+    kwargs = {"design": SHELL_REGS, **kwargs}
+    result = efpga.run_design(kwargs.pop("design"), runner=r, **kwargs)
+    assert not result.ok and not r.calls
+    assert any(expect in e for e in result.errors), result.errors
+
+
+# ── the stale macro ──────────────────────────────────────────────────
+def test_a_macro_stitched_before_the_antenna_deck_is_refused(tmp_path):
+    """build/efpga_netlist/fabric of 2026-10-31 records four gates, not the
+    deck's, and was the step's default input until efpga_netlist ran again."""
+    old = {k: 0 for k in MACRO_GATE if k != "klayout__antenna_error__count"}
+    rep = Preflight(stage="efpga")
+    check_efpga_macro(_macro(tmp_path, old), rep)
+    assert not rep.ok and "earlier generator" in rep.blocking[0]
+
+
+def test_a_current_clean_macro_passes(tmp_path):
+    rep = Preflight(stage="efpga")
+    check_efpga_macro(_macro(tmp_path, {k: 0 for k in MACRO_GATE}), rep)
+    assert rep.ok and rep.checked
+
+
+def test_a_macro_failing_a_gate_is_refused(tmp_path):
+    gate = {k: 0 for k in MACRO_GATE} | {"klayout__antenna_error__count": 3}
+    rep = Preflight(stage="efpga")
+    check_efpga_macro(_macro(tmp_path, gate, clean=False), rep)
+    assert not rep.ok and "not clean" in rep.blocking[0]
+
+
+def test_an_old_macro_still_times_the_layout_built_with_it(tmp_path):
+    """A design is timed on the macro its layout holds, which may predate the
+    current gate: block_efpga was hardened with the macro of 2026-10-31."""
+    old = {k: 0 for k in MACRO_GATE if k != "klayout__antenna_error__count"}
+    rep = Preflight(stage="efpga")
+    check_efpga_macro(_macro(tmp_path, old), rep, current=False)
+    assert rep.ok
+
+
+def _layout(tmp_path, macro):
+    views = tmp_path / "final_t"
+    views.mkdir()
+    (views / "efpga_macro.json").write_text(json.dumps(
+        {"macro": str(macro), "views": macro_views(macro)}))
+    return views
+
+
+def test_a_layout_and_the_macro_it_holds_pass(tmp_path):
+    """Two stitches of one layout differ in their GDS (dates, Magic's cell
+    prefix) and nowhere else that identifies them (2026-11-24)."""
+    views = _layout(tmp_path, _macro(tmp_path, name="a"))
+    rep = Preflight(stage="efpga")
+    check_layout_holds_macro(_macro(tmp_path, name="b"), views, rep)
+    assert rep.ok
+
+
+def test_a_layout_with_another_macro_is_refused(tmp_path):
+    views = _layout(tmp_path, _macro(tmp_path, name="a"))
+    rep = Preflight(stage="efpga")
+    check_layout_holds_macro(_macro(tmp_path, name="b", nl="n2"), views, rep)
+    assert not rep.ok and "does not hold" in rep.blocking[0]
+
+
+def test_a_layout_that_records_no_macro_warns(tmp_path):
+    views = tmp_path / "final_old"
+    views.mkdir()
+    rep = Preflight(stage="efpga")
+    check_layout_holds_macro(_macro(tmp_path), views, rep)
+    assert rep.ok and "does not record" in rep.warnings[0]
+
+
+def test_the_layout_records_its_macro_where_the_check_reads_it():
+    src = (REPO_ROOT / "flow/librelane/scripts/efpga_block.sh").read_text()
+    assert "efpga_macro.json" in src and "macro_views" in src
+
+
+def test_the_gate_is_the_generators():
+    """MACRO_GATE restates efpga_gen.py's: its tile gate plus the deck it adds
+    to the stitch. If the generator gates on more, a macro without it is old."""
+    import sys
+    sys.path.insert(0, str(REPO_ROOT / "util"))
+    from mosaic_gen.efpga_gen import TILE_GATE
+    src = (REPO_ROOT / "util/mosaic_gen/efpga_gen.py").read_text()
+    assert set(MACRO_GATE) == set(TILE_GATE) | {"klayout__antenna_error__count"}
+    assert 'gate["gate"]["klayout__antenna_error__count"]' in src
+
+
+# ── memory ───────────────────────────────────────────────────────────
+@pytest.mark.parametrize("avail_kb,swap_kb,kind,ok", [
+    (3_000_000, 0, "chip", False),          # 2026-11-09: killed at 8.6 GB
+    (3_000_000, 16_000_000, "chip", True),  # with the 16 GB swap file
+    (7_500_000, 0, "block", True),
+])
+def test_memory_counts_ram_and_swap(tmp_path, avail_kb, swap_kb, kind, ok):
+    info = tmp_path / "meminfo"
+    info.write_text(f"MemTotal: 11819000 kB\nMemAvailable: {avail_kb} kB\n"
+                    f"SwapFree: {swap_kb} kB\n")
+    rep = Preflight(stage="efpga")
+    check_memory(kind, rep, meminfo=info)
+    assert rep.ok is ok
+    if not ok:
+        assert f"{NEEDS_MEM_GB[kind]} GB" in rep.blocking[0]
+
+
+def test_unreadable_memory_warns_rather_than_blocks(tmp_path):
+    rep = Preflight(stage="efpga")
+    check_memory("chip", rep, meminfo=tmp_path / "absent")
+    assert rep.ok and rep.warnings
+
+
+# ── harden ───────────────────────────────────────────────────────────
+def test_harden_refuses_to_delete_a_recorded_run():
+    """efpga_block.sh starts with rm -rf of runs/<tag>; chip_efpga holds the
+    committed evidence."""
+    r = _Runner()
+    result = efpga.harden(config=BLOCK_A, chip=SLOT, tag="chip_efpga", runner=r)
+    assert not result.ok and not r.calls
+    assert any("--overwrite" in e for e in result.errors)
+
+
+def test_harden_names_the_run_after_the_design():
+    assert efpga.default_tag(BLOCK_A, SLOT) == "mosaic_chip_efpga"
+    assert efpga.default_tag(BLOCK_A, None) == "mosaic_block_efpga"
+
+
+def test_harden_passes_the_chip_and_its_arguments(monkeypatch):
+    monkeypatch.setattr(efpga, "preflight",
+                        lambda *a, **k: Preflight(stage="efpga"))
+    r = _Runner()
+    efpga.harden(config=BLOCK_A, chip=SLOT, tag="t_new", runner=r)
+    (flow, kw), = r.calls
+    assert flow == "efpga-harden"
+    assert kw["extra_args"] == [str(REPO_ROOT / efpga.DEFAULT_MACRO), "t_new", BLOCK_A]
+    assert kw["env"] == {"EFPGA_CHIP": SLOT}
+
+
+def test_a_missing_bundle_is_a_warning_not_a_refusal():
+    """efpga_harden.sh makes the bundle: the sweep's efpga_chip died in 3 s on
+    2026-11-24 for want of one after a commit moved the sources' hash."""
+    rep = preflight("efpga", soc_config=BLOCK_A, repo_root=REPO_ROOT)
+    assert not any("bundle" in b for b in rep.blocking)
+
+
+def _bundle_step(tmp_path, *, present, make_rc=0, pinned=False):
+    """The bundle step of efpga_harden.sh, run with stub tools. `locate` prints
+    the bundle's path whether or not it exists, which the first version took
+    for its existence: its first run failed in 12 s on 2026-11-27."""
+    import subprocess
+    script = (REPO_ROOT / "flow/librelane/scripts/efpga_harden.sh").read_text()
+    start = script.index('MANIFEST="$(')
+    step = script[start:script.index("\nfi\n", start) + 4]
+    bundle = tmp_path / "bundle/manifest.json"
+    if present:
+        bundle.parent.mkdir()
+        bundle.write_text("{}")
+    (tmp_path / ".venv/bin").mkdir(parents=True)
+    (tmp_path / "bin").mkdir()
+    for path, body in ((tmp_path / ".venv/bin/python", f"echo {bundle}"),
+                       (tmp_path / "bin/make", f'echo "make $*" >> {tmp_path}/made; exit {make_rc}')):
+        path.write_text(f"#!/bin/bash\n{body}\n")
+        path.chmod(0o755)
+    env = {"PATH": f"{tmp_path}/bin:/usr/bin:/bin", "HOME": str(tmp_path),
+           **({"MOSAIC_MANIFEST": str(bundle)} if pinned else {})}
+    run = subprocess.run(
+        ["bash", "-c", f"set -euo pipefail\nREPO={tmp_path} SOC={tmp_path}/soc.yaml TAG=t\n"
+         f"cd {tmp_path}\n{step}"],
+        env=env, text=True, capture_output=True, timeout=30)
+    made = (tmp_path / "made").read_text() if (tmp_path / "made").exists() else ""
+    return run, made
+
+
+def test_the_bundle_is_generated_when_absent(tmp_path):
+    run, made = _bundle_step(tmp_path, present=False)
+    assert run.returncode == 0, run.stdout + run.stderr
+    assert made == f"make mosaic-gen MOSAIC_CFG={tmp_path}/soc.yaml\n"
+    assert "no bundle of soc.yaml" in run.stdout
+
+
+@pytest.mark.parametrize("present,pinned", [(True, False), (False, True)])
+def test_the_bundle_is_not_regenerated_when_present_or_pinned(tmp_path, present, pinned):
+    run, made = _bundle_step(tmp_path, present=present, pinned=pinned)
+    assert run.returncode == 0 and made == ""
+
+
+def test_a_failed_generation_stops_the_run(tmp_path):
+    run, made = _bundle_step(tmp_path, present=False, make_rc=2)
+    assert run.returncode == 1 and "HARDEN FAIL reason=no_bundle" in run.stdout
+
+
+def test_the_sweep_steps_use_the_same_script():
+    sweep = (REPO_ROOT / "scripts/run_sweep.sh").read_text()
+    for step in ("efpga_block_soc", "efpga_chip"):
+        line = next(l for l in sweep.splitlines() if f'"{step}|' in l)
+        assert "efpga_harden.sh" in line, step
+
+
+# ── the flows ────────────────────────────────────────────────────────
+@pytest.mark.parametrize("flow,verdict", [
+    ("efpga-macro", "TB PASS netlist=small tiles=7"),
+    ("efpga-harden", "TB PASS block=mosaic_chip_efpga fabric=small"),
+])
+def test_an_efpga_flow_passes_only_on_its_verdict(monkeypatch, flow, verdict):
+    """Exit 0 without the line is a FAIL (AGENTS.md rule 5)."""
+    for stdout, ok in (("done\n", False), (f"### [4/4]\n{verdict}\n", True)):
+        class _P:
+            returncode = 0
+            stderr = ""
+        _P.stdout = stdout
+        monkeypatch.setattr(fr, "run_cmd", lambda *a, **k: _P())
+        assert fr.FlowRunner().run(flow).ok is ok
+
+
+def test_the_agent_tool_is_refused_every_flow_that_needs_approval(monkeypatch, capsys):
+    """The guard named harden-classic and harden-chip; lec and the eFPGA
+    hardening flows also need a person. In-process, with the runners replaced
+    by a tripwire: a regressed guard must fail here, not start a run (efpga_gen
+    deletes the macro it rebuilds before anything else)."""
+    import sys
+    import harness.__main__ as cli
+
+    def tripwire(*a, **k):
+        raise AssertionError("the guard let a physical flow run")
+
+    monkeypatch.setenv("MOSAIC_AGENT_TOOL", "1")
+    monkeypatch.setattr(fr.FlowRunner, "run", tripwire)
+    for name in ("build_macro", "harden"):
+        monkeypatch.setattr(efpga, name, tripwire)
+    for argv in (["flow-runner", "run", "lec"], ["flow-runner", "run", "efpga-macro"],
+                 ["efpga", "macro"], ["efpga", "harden", "--config", BLOCK_A]):
+        monkeypatch.setattr(sys, "argv", ["mosaic", *argv])
+        with pytest.raises(SystemExit) as exit_:
+            cli.main()
+        assert exit_.value.code != 0, argv
+        assert "explicit user-run command" in capsys.readouterr().out, argv
+
+
+def test_a_timed_run_refuses_a_layout_with_another_macro(tmp_path):
+    views = _layout(tmp_path, _macro(tmp_path, name="a"))
+    other = _macro(tmp_path, name="b", nl="n2")
+    r = _Runner()
+    result = efpga.run_design(SHELL_REGS, config=BLOCK_A, macro=str(other),
+                              layout=str(views), runner=r)
+    assert not result.ok and not r.calls
+    assert any("does not hold" in e for e in result.errors)
+
+
+def test_a_timed_run_passes_the_macro_and_layout(tmp_path, monkeypatch):
+    monkeypatch.setattr(efpga, "check_pdk", lambda root, rep: None)
+    macro = _macro(tmp_path, name="a")
+    views = _layout(tmp_path, macro)
+    r = _Runner()
+    assert efpga.run_design(SHELL_REGS, config=BLOCK_A, macro=str(macro),
+                            layout=str(views), runner=r).ok
+    env = r.calls[0][1]["env"]
+    assert env["EFPGA_MACRO"] == str(macro) and env["EFPGA_VIEWS"] == str(views)

@@ -109,6 +109,14 @@ print("%g %s" % (clock_period_ns(soc) or 50, soc["name"]))' "$MOSAIC_CFG")" || r
   if [ -n "${EFPGA_VIEWS:-}" ]; then
     [ "$(basename "$(ls "$EFPGA_VIEWS"/nl/*.nl.v)" .nl.v)" = "$top" ] \
         || { echo "EFPGA_VIEWS: not the final views of $top"; return 1; }
+    # The layout must hold this macro, or the design is timed on another fabric.
+    "$PY" -c 'import sys
+from pathlib import Path
+from harness.skills.flow_preflight import Preflight, check_layout_holds_macro
+rep = Preflight(stage="efpga")
+check_layout_holds_macro(Path(sys.argv[1]), Path(sys.argv[2]), rep)
+print("".join(f"###       WARNING: {w}\n" for w in rep.warnings) + "".join(rep.blocking), end="")
+sys.exit(1 if rep.blocking else 0)' "$EFPGA_MACRO" "$EFPGA_VIEWS" || return 1
     sta=(flow/librelane/scripts/efpga_block_sta.sh "$EFPGA_MACRO" "$EFPGA_VIEWS") window=measured
   fi
   div="${EFPGA_DIV:-2}"

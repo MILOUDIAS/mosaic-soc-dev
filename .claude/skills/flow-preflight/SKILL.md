@@ -17,6 +17,10 @@ python3 -m harness --json flow-preflight harden \
     --tag <run-tag>
 
 python3 -m harness --json flow-preflight regen --soc-config configs/<design>.yaml
+
+# A SoC hardened with the eFPGA macro; `./mosaic efpga harden` runs this first.
+python3 -m harness --json flow-preflight efpga --soc-config configs/mosaic_block_efpga.yaml \
+    --macro build/efpga_netlist/fabric --chip --tag <run-tag>
 ```
 
 `ok=false` means the flow will fail or produce something that cannot be
@@ -30,6 +34,10 @@ trusted. Warnings mean it will run and you should know something first.
 | the config is whole, not a fragment | yes | `run_signoff.sh` does `cat CONFIG FRAGMENT` — it does **not** merge the template. Design keys alone parse, run, and take LibreLane's defaults; `USE_SLANG` went False and the symptom was a yosys syntax error in a vendored lowrisc file |
 | an RTL bundle exists for the current closure | yes | 3 × ~30 min regeneration, reported as *"no MOSAIC manifest. Generate the RTL first"* — a missing **input**, when the cause was a previous run's **output** moving the hash |
 | the run tag is unused | warn | step directories from an earlier attempt survive beside the new ones; reading a stale `config.json` as the live run cost ~15 min |
+| efpga: the macro is gated on everything `efpga_gen.py` gates on now | yes | the macro of 2026-10-31 predates KLayout's antenna deck and was still the sweep's default input on 2026-11-23 |
+| efpga: RAM plus swap, 10 GB for a chip, 7 GB for a block | yes | KLayout's DRC was killed at 8.6 GB, 2 h 22 in (2026-11-09) |
+| efpga: the GF180MCU PDK is cloned, the SoC has `soc.efpga` | yes | |
+| efpga: an RTL bundle exists | warn | `efpga_harden.sh` generates it; the sweep's `efpga_chip` died in 3 s for want of one (2026-11-24) |
 | routing rules do not name synthesis nets | warn | `_NNNNN_` names do not survive a re-synthesis. Twice: `_28773_` looked like a smoking gun in the GLS work, and a `DRT_ASSIGN_NDR` on `_06890_` quietly stopped applying |
 
 ## Reading the result

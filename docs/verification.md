@@ -64,7 +64,7 @@ MOSAIC_CFG=configs/mosaic_picorv32.yaml tb/mosaic_soc/run_generic.sh
 ./mosaic flow-runner run tb-soc-generic    --config configs/mosaic_picorv32.yaml
 ```
 
-`./mosaic flow-runner list` prints all 21 registered flows. A flow run outside a
+`./mosaic flow-runner list` prints all 23 registered flows. A flow run outside a
 Nix shell enters `nix develop .#sim` by itself, except the hardening flows, the
 Python suite and gate-level simulation.
 
@@ -107,11 +107,12 @@ the first entry downloads its Python environment from PyPI
 ([reproducing.md](reproducing.md#the-efpga-shell)); `efpga_synth` also enters
 `nix develop .#physical`, `efpga_netlist` both `.#fabric` and `.#physical`, and
 `efpga_block`, `efpga_block_soc`, `efpga_chip` and `efpga_timed` `.#physical`.
-`efpga_block_soc` and `efpga_chip` harden the bundle of
-`configs/mosaic_block_efpga.yaml` generated from the current sources, and do not
-generate it: after any change to the generator or under `flow/`, run
-`make mosaic-gen MOSAIC_CFG=configs/mosaic_block_efpga.yaml` first, or they stop
-at once with `no bundle of configs/mosaic_block_efpga.yaml for these sources`.
+`efpga_block_soc` and `efpga_chip` run `flow/librelane/scripts/efpga_harden.sh`,
+which generates the bundle of `configs/mosaic_block_efpga.yaml` first when none
+matches the current sources (a change to the generator or under `flow/` moves
+them); before 2026-11-27 the steps stopped at once with `no bundle of
+configs/mosaic_block_efpga.yaml for these sources`. `./mosaic efpga harden` runs
+the same script after `./mosaic flow-preflight efpga`'s checks.
 
 ## tb-matrix: coverage of the design space
 

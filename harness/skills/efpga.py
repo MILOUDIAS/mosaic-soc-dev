@@ -1,0 +1,153 @@
+# Copyright 2026 MOSAIC-SoC contributors
+# SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
+"""efpga skill — the eFPGA's three jobs behind one command.
+
+    mosaic efpga run <design.v>      a user's design in the SoC's fabric, simulated;
+                                     with --macro (and --layout) timed first
+    mosaic efpga macro               the fabric hardened and stitched into a macro
+    mosaic efpga harden --config X   the SoC with that macro, as a block or chip
+
+Each job was a script with up to a dozen EFPGA_* variables (docs/efpga.md). This
+module only translates named options into those scripts' inputs, checks what a
+run of hours would otherwise find out late (flow_preflight, stage `efpga`), and
+runs them as flow-runner flows, so each passes on its runner's verdict line,
+never on an exit code.
+"""
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Callable, List, Optional
+
+import yaml
+
+from ..core import REPO_ROOT, SkillResult
+from .flow_preflight import (Preflight, check_efpga_macro, check_layout_holds_macro,
+                             check_pdk, preflight)
+from .flow_runner import FlowRunner
+
+DEFAULT_CONFIG = "configs/mosaic_efpga_demo.yaml"
+#: The macro `mosaic efpga macro` (tb/efpga/run_netlist.sh) writes.
+DEFAULT_MACRO = "build/efpga_netlist/fabric"
+
+
+def _refused(skill_summary: str, errors: List[str]) -> SkillResult:
+    return SkillResult(ok=False, skill="efpga", summary=skill_summary,
+                       errors=errors)
+
+
+def _preflight_result(rep: Preflight) -> Optional[SkillResult]:
+    if rep.ok:
+        return None
+    return SkillResult(ok=False, skill="efpga",
+                       summary=f"refused before running: {len(rep.blocking)} "
+                               "blocking issue(s)",
+                       details={"checked": rep.checked,
+                                "warnings": rep.warnings},
+                       errors=rep.blocking)
+
+
+def _abs(p: Optional[str]) -> Optional[str]:
+    """The scripts run from the repository; the user's paths are from theirs."""
+    return str(Path(p).resolve()) if p else None
+
+
+def run_design(design: str, *, config: str = DEFAULT_CONFIG,
+               test: Optional[str] = None, macro: Optional[str] = None,
+               layout: Optional[str] = None, div: Optional[int] = None,
+               runner: Optional[FlowRunner] = None,
+               on_output: Optional[Callable[[str], None]] = None) -> SkillResult:
+    """A design for the shell of the SoC's fabric, run by the SoC's firmware.
+
+    A SoC with SRAM runs the production firmware (tb/mosaic_soc/run_fw.sh),
+    which takes the user's C check; one without, as Block A, runs
+    tb/mosaic_soc/run_generic.sh, whose hart 0 checks the design's window word 0
+    (tb/efpga/shell_regs.v) and takes no user check."""
+    errors = []
+    if not Path(design).is_file():
+        errors.append(f"no design at {design}")
+    if not Path(config).is_file():
+        return _refused("refused", errors + [f"no configuration at {config}"])
+    soc = yaml.safe_load(Path(config).read_text()).get("soc") or {}
+    if not soc.get("efpga"):
+        errors.append(f"{config} has no eFPGA (soc.efpga)")
+    generic = (soc.get("memory") or {}).get("sram_kb", 32) == 0
+    if test and generic:
+        errors.append(f"{config} has no SRAM, so the design runs under "
+                      "run_generic.sh, whose hart 0 checks window word 0 and "
+                      "takes no --test")
+    if test and not Path(test).is_file():
+        errors.append(f"no test at {test}")
+    if layout and not macro:
+        errors.append("--layout is the SoC's layout with a macro: give --macro")
+    if div is not None and not 1 <= div <= 16:
+        errors.append(f"--div {div}: the fabric's clock is one cycle in 1 to 16")
+    rep = Preflight(stage="efpga")
+    if macro:
+        check_efpga_macro(Path(macro).resolve(), rep, current=False)
+        check_layout_holds_macro(Path(macro).resolve(),
+                                 Path(layout).resolve() if layout else None, rep)
+        check_pdk(REPO_ROOT, rep)
+        errors += rep.blocking
+    if errors:
+        return _refused("refused before running", errors)
+
+    env = {"EFPGA_DESIGN": _abs(design)}
+    for key, value in (("EFPGA_TEST", _abs(test)), ("EFPGA_MACRO", _abs(macro)),
+                       ("EFPGA_VIEWS", _abs(layout)),
+                       ("EFPGA_DIV", str(div) if div else None)):
+        if value:
+            env[key] = value
+    flow = "tb-soc-generic" if generic else "tb-soc-fw"
+    result = (runner or FlowRunner()).run(flow, config=_abs(config), env=env,
+                                          on_output=on_output)
+    if rep.warnings:
+        result.details.setdefault("preflight", {"checked": rep.checked,
+                                                "warnings": rep.warnings})
+    return result
+
+
+def build_macro(*, runner: Optional[FlowRunner] = None,
+                on_output: Optional[Callable[[str], None]] = None) -> SkillResult:
+    """The preset `small` hardened tile by tile, stitched, and its netlist
+    simulated: tb/efpga/run_netlist.sh, writing DEFAULT_MACRO."""
+    rep = Preflight(stage="efpga")
+    check_pdk(REPO_ROOT, rep)
+    refused = _preflight_result(rep)
+    return refused or (runner or FlowRunner()).run("efpga-macro",
+                                                   on_output=on_output)
+
+
+def default_tag(config: str, chip: Optional[str]) -> str:
+    """The name of the design hardened: the slot's DESIGN_NAME for a chip, the
+    SoC's name for a block. Never the tag of a recorded run by accident."""
+    if chip:
+        return yaml.safe_load(Path(chip).read_text())["DESIGN_NAME"]
+    return yaml.safe_load(Path(config).read_text())["soc"]["name"]
+
+
+def harden(*, config: str, chip: Optional[str] = None,
+           macro: str = DEFAULT_MACRO, tag: Optional[str] = None,
+           overwrite: bool = False, runner: Optional[FlowRunner] = None,
+           on_output: Optional[Callable[[str], None]] = None) -> SkillResult:
+    """flow/librelane/scripts/efpga_harden.sh: layout, timing, netlist bench."""
+    for what, p in (("configuration", config), ("slot", chip)):
+        if p and not Path(p).is_file():
+            return _refused("refused before running", [f"no {what} at {p}"])
+    tag = tag or default_tag(config, chip)
+    rep = preflight("efpga", soc_config=_abs(config), tag=tag,
+                    macro=_abs(macro), chip=bool(chip))
+    run_dir = REPO_ROOT / "flow/librelane/experimental/runs" / tag
+    if run_dir.exists() and not overwrite:
+        rep.blocking.append(
+            f"runs/{tag} exists and efpga_block.sh deletes it first; pass "
+            "--overwrite to replace it, or --tag for a new run")
+    refused = _preflight_result(rep)
+    if refused:
+        return refused
+    env = {"EFPGA_CHIP": _abs(chip)} if chip else {}
+    result = (runner or FlowRunner()).run(
+        "efpga-harden", extra_args=[_abs(macro), tag, _abs(config)], env=env,
+        on_output=on_output)
+    result.details.setdefault("preflight", {"checked": rep.checked,
+                                            "warnings": rep.warnings})
+    return result

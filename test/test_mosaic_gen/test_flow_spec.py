@@ -96,18 +96,21 @@ def test_the_hours_long_flows_are_hardening_and_formal():
 
     Hardening: measured 2h19m to 11h. `lec` joins them because formal
     equivalence on a 70k-cell design runs for hours and may not converge --
-    declaring it `minutes` would let a driver start it casually.
+    declaring it `minutes` would let a driver start it casually. The eFPGA's
+    two (2026-11-27) are hardening too: its macro took 4 h 32 and a chip
+    around it 9 h of layout and 4 h 15 of netlist bench (2026-11-24..26).
     """
     specs = build_specs(FLOWS)
     hours = {n for n, s in specs.items() if s.cost is Cost.HOURS}
-    assert hours == {"harden-classic", "harden-chip", "lec"}
+    assert hours == {"harden-classic", "harden-chip", "lec",
+                     "efpga-macro", "efpga-harden"}
 
 
 def test_physical_flows_are_physical_scope_only_and_need_approval():
     """Hours of compute producing tapeout candidates: scope is necessary
     and not sufficient."""
     specs = build_specs(FLOWS)
-    for name in ("harden-classic", "harden-chip"):
+    for name in ("harden-classic", "harden-chip", "efpga-macro", "efpga-harden"):
         assert specs[name].scopes == {"physical"}, name
         assert specs[name].approval is True, name
 
@@ -120,7 +123,8 @@ def test_approval_is_reserved_for_the_expensive():
     """
     specs = build_specs(FLOWS)
     needing = {n for n, s in specs.items() if s.approval}
-    assert needing == {"harden-classic", "harden-chip", "lec"}
+    assert needing == {"harden-classic", "harden-chip", "lec",
+                       "efpga-macro", "efpga-harden"}
     assert needing == {n for n, s in specs.items() if s.cost is Cost.HOURS}
 
 

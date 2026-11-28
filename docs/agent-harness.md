@@ -37,7 +37,8 @@ Each command is a *skill*: a deterministic Python module under
 | `config-author` | `generate`, `validate`, `presets`, `wake-demo <core>`, `eval`: write and check configurations |
 | `soc-from-prompt` | `plan` and `run`: turn a text request into a configuration, and with `--run` generate and simulate it |
 | `topo-viz` | `check` (semantic checks on a configuration) and `render` (logical and chip diagrams as HTML or SVG) |
-| `flow-runner` | `list` and `run <flow>`: the 21 registered flows, with timeouts and pass markers |
+| `flow-runner` | `list` and `run <flow>`: the 23 registered flows, with timeouts and pass markers |
+| `efpga` | `run <design.v>` (simulated, timed first with `--macro`), `macro`, `harden`: the eFPGA's jobs, checked before they start |
 | `tb-smith` | `generate`, `run`, `wake-demo`: the testbench for one wrapped core |
 | `tb-matrix` | `axes`, `plan`, `run`, `report`: coverage of the configuration space |
 | `wrapper-smith` | `families`, `fetch`, `analyze`, `scaffold`: integrate a new core |
@@ -57,7 +58,7 @@ Each command is a *skill*: a deterministic Python module under
 | `approve` | grant or revoke a time-limited approval |
 | `install` | print or write the configuration that connects an agent host |
 
-Fifteen skill cards in `.claude/skills/<name>/SKILL.md` describe when to use a
+Sixteen skill cards in `.claude/skills/<name>/SKILL.md` describe when to use a
 command, its exact invocation, its output and what to do on each failure. They
 are written for agents and are also the shortest human reference.
 
@@ -170,8 +171,8 @@ The server offers 22 tools:
 | Core integration | `wrapper_analyze`, `wrapper_scaffold` |
 | Reports | `drc_analyze`, `drc_scan`, `doc_config`, `doc_dashboard` |
 
-`flow-preflight`, `gls-triage`, `netlist-diff`, `waiver-author` and `pdk-port`
-have no tool yet; in a gated session the agent asks the user to run them.
+`efpga`, `flow-preflight`, `gls-triage`, `netlist-diff`, `waiver-author` and
+`pdk-port` have no tool yet; in a gated session the agent asks the user to run them.
 
 If `naja-scope-mcp` is installed, a `--driver claude` session also receives its
 read-only design-query tools. Their answers are facts about the design and are

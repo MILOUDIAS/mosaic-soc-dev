@@ -69,6 +69,16 @@ SKILLS: Dict[str, dict] = {
         # Its closure summaries restate metrics.json rather than asserting
         # anything, so they stay rebuildable even when written by a caller.
     },
+    "efpga": {
+        "description": "Run, time and harden designs for the eFPGA",
+        "effect": "execute", "cost": "hours",
+        "scopes": ["simulation", "integration", "testbench", "physical"],
+        "approval": True, "evidence": False, "verified": False,
+        # Declared HOURS for what it can invoke: `macro` and `harden` launch
+        # the eFPGA hardening flows. `run` is flow-runner's tb-soc-fw or
+        # tb-soc-generic, minutes, and those flows keep their own declarations.
+        # Writes no evidence: the waivers and signoff template are untouched.
+    },
     "drc-triage": {
         "description": "Classify DRC/LVS reports into typed violations",
         "effect": "read", "cost": "seconds",
@@ -204,6 +214,7 @@ CARDS: Dict[str, str] = {
     "config-author": "soc-config",
     "doc-gen": "soc-docs",
     "drc-triage": "soc-drc-triage",
+    "efpga": "efpga",
     "flow-preflight": "flow-preflight",
     "flow-runner": "soc-flows",
     "gls-triage": "gls-triage",

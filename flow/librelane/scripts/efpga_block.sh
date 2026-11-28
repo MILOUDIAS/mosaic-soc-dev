@@ -221,6 +221,17 @@ env -u PDK_ROOT -u PDK MOSAIC_FILELIST="$OUT/filelist.yaml" \
     MOSAIC_RESOURCE_CONFIG=experimental/resources_lowmem.yaml \
     flow/librelane/experimental/run_signoff.sh "$TAG" "$CONFIG"
 
+# Which macro the layout holds, by the views that identify it (MACRO_VIEWS in
+# harness/skills/flow_preflight.py): a design timed with these views and another
+# macro would be timed on a fabric the layout does not hold, which
+# `mosaic efpga run` and mosaic_efpga_design in tb/tools.sh refuse.
+[ ! -d "$FLOW/experimental/final_$TAG" ] || python3 -c 'import json, sys
+sys.path.insert(0, ".")
+from pathlib import Path
+from harness.skills.flow_preflight import macro_views
+json.dump({"macro": sys.argv[1], "views": macro_views(Path(sys.argv[1]))},
+          open(sys.argv[2], "w"), indent=1)' "$RUN" "$FLOW/experimental/final_$TAG/efpga_macro.json"
+
 python3 - "$FLOW/experimental/runs/$TAG" "$TAG" "$SOC" "$CHIP" <<'EOF'
 import json, subprocess, sys
 from pathlib import Path

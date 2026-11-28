@@ -282,7 +282,7 @@ repository root with no install.
 ./mosaic config-author validate configs/mosaic_wake_demo.yaml   # check a configuration
 ./mosaic topo-viz check configs/mosaic_wake_demo.yaml           # checks on the derived design
 ./mosaic topo-viz render configs/mosaic_wake_demo.yaml -o build/topology.html
-./mosaic flow-runner list                                       # the 21 registered flows
+./mosaic flow-runner list                                       # the 23 registered flows
 ./mosaic flow-runner run tb-soc-generic --config configs/mosaic_wake_demo.yaml
 ./mosaic doctor                                                 # tools against the pinned versions
 ```

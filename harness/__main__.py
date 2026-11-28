@@ -10,6 +10,7 @@ Usage:
     python -m harness config-author presets
     python -m harness flow-runner list
     python -m harness flow-runner run mosaic-gen
+    python -m harness efpga run my_design.v
     python -m harness drc-triage analyze report.rpt
     python -m harness drc-triage scan build/reports/
     python -m harness doc-gen config mosaic.yaml
@@ -908,9 +909,10 @@ def cmd_flow_runner(args):
         _print_result(result, verbose=True)
 
     elif args.flow_runner_cmd == "run":
+        from .skills.flow_runner import FLOWS
         if (
             os.environ.get("MOSAIC_AGENT_TOOL") == "1"
-            and args.flow_name in {"harden-classic", "harden-chip"}
+            and FLOWS.get(args.flow_name, {}).get("approval")
         ):
             _print_result(
                 SkillResult(
@@ -939,6 +941,32 @@ def cmd_flow_runner(args):
             ok=result.ok,
         )
         _print_result(result, verbose=True)
+
+
+def cmd_efpga(args):
+    from .skills import efpga
+    if os.environ.get("MOSAIC_AGENT_TOOL") == "1" and args.efpga_cmd != "run":
+        _print_result(SkillResult(
+            ok=False, skill="efpga",
+            summary="physical flow requires an explicit user-run command",
+            errors=["omp agent-tool origin is not authorized for physical design"]),
+            verbose=True)
+    output = None
+    if _PROGRESS_JSONL:
+        output = lambda line: _progress("flow_output", line, flow=f"efpga-{args.efpga_cmd}")
+    elif not _JSON_MODE:
+        output = lambda line: print(f"  │ {line}", flush=True)
+    if args.efpga_cmd == "run":
+        result = efpga.run_design(args.design, config=args.config, test=args.test,
+                                  macro=args.macro, layout=args.layout, div=args.div,
+                                  on_output=output)
+    elif args.efpga_cmd == "macro":
+        result = efpga.build_macro(on_output=output)
+    else:
+        result = efpga.harden(config=args.config, chip=args.chip, macro=args.macro,
+                              tag=args.tag, overwrite=args.overwrite,
+                              on_output=output)
+    _print_result(result, verbose=True)
 
 
 def cmd_drc_triage(args):
@@ -1286,7 +1314,9 @@ def cmd_flow_preflight(args):
     _print_result(audit(getattr(args, "stage", "harden"),
                         config=getattr(args, "config", None),
                         soc_config=getattr(args, "soc_config", None),
-                        tag=getattr(args, "tag", None)),
+                        tag=getattr(args, "tag", None),
+                        macro=getattr(args, "macro", None),
+                        chip=getattr(args, "chip", False)),
                   verbose=True)
 
 
@@ -1734,6 +1764,35 @@ def main():
     fr_run.add_argument("flow_name", help="Flow to run")
     fr_run.add_argument("--config", help="Config path for mosaic-gen")
 
+    # efpga
+    ef = subparsers.add_parser(
+        "efpga", help="Run, time and harden designs for the eFPGA (docs/efpga.md)")
+    ef_sub = ef.add_subparsers(dest="efpga_cmd", required=True)
+    ef_run = ef_sub.add_parser(
+        "run", help="A Verilog design in the SoC's eFPGA, loaded by its firmware and simulated")
+    ef_run.add_argument("design", help="a module named after its file, with the shell's ports")
+    ef_run.add_argument("--config", default="configs/mosaic_efpga_demo.yaml",
+                        help="a SoC configuration with soc.efpga (default: %(default)s)")
+    ef_run.add_argument("--test", help="the user's check, uint32_t efpga_test(void) in C")
+    ef_run.add_argument("--macro", help="the fabric hardened (mosaic efpga macro): "
+                                         "time the design on it first, refuse it if it fails")
+    ef_run.add_argument("--layout", help="the SoC's final views with that macro, for the "
+                                          "window's timing (mosaic efpga harden)")
+    ef_run.add_argument("--div", type=int,
+                        help="the fabric's clock at one cycle in DIV (default: the least that passes)")
+    ef_sub.add_parser(
+        "macro", help="Harden the fabric tile by tile and stitch its macro (hours; physical)")
+    ef_h = ef_sub.add_parser(
+        "harden", help="Harden the SoC with the macro, time it, run its netlist (hours; physical)")
+    ef_h.add_argument("--config", required=True, help="the SoC configuration, with soc.efpga")
+    ef_h.add_argument("--chip", help="a slot (flow/librelane/slots/*.yaml): a chip in its "
+                                      "pad ring instead of a block")
+    ef_h.add_argument("--macro", default="build/efpga_netlist/fabric",
+                      help="the stitched fabric (default: %(default)s)")
+    ef_h.add_argument("--tag", help="the run's name (default: the design's name)")
+    ef_h.add_argument("--overwrite", action="store_true",
+                      help="replace an existing run of that tag")
+
     # drc-triage
     dt = subparsers.add_parser("drc-triage", help="Analyze DRC/LVS reports")
     dt_sub = dt.add_subparsers(dest="drc_triage_cmd", required=True)
@@ -1778,11 +1837,14 @@ def main():
         "flow-preflight",
         help="Check a long flow's preconditions before it spends hours")
     fp.add_argument("stage", nargs="?", default="harden",
-                    choices=("harden", "regen"),
+                    choices=("harden", "regen", "efpga"),
                     help="what is about to run (default: harden)")
     fp.add_argument("--config", help="the hardening config the flow will use")
     fp.add_argument("--soc-config", help="the SoC yaml, for the bundle check")
     fp.add_argument("--tag", help="the run tag the flow will write to")
+    fp.add_argument("--macro", help="efpga: the stitched fabric the SoC will hold")
+    fp.add_argument("--chip", action="store_true",
+                    help="efpga: a chip in its pad ring, not a block (more memory)")
 
     # doctor
     subparsers.add_parser(
@@ -2076,6 +2138,7 @@ def main():
         "physical-intent": cmd_physical_intent,
         "config-author": cmd_config_author,
         "flow-runner": cmd_flow_runner,
+        "efpga": cmd_efpga,
         "drc-triage": cmd_drc_triage,
         "doc-gen": cmd_doc_gen,
         "topo-viz": cmd_topo_viz,
