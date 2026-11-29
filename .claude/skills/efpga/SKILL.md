@@ -21,6 +21,10 @@ passes only on each runner's verdict line, never on an exit code.
 ./mosaic efpga check my_design.v --preset medium
 ./mosaic efpga check my_design.v --macro build/efpga_netlist/fabric   # on the macro's netlist
 
+# The same proved: equal to its RTL on the fabric for every input in every
+# cycle, not for 2000 random ones (Yosys, ABC's pdr and dprove). Minutes.
+./mosaic efpga prove my_design.v [other.v ...] [--preset medium]
+
 # The design loaded by the SoC's firmware from flash and simulated. Minutes.
 ./mosaic efpga run my_design.v --test my_design_test.c
 ./mosaic efpga run my_design.v --config configs/mosaic_block_efpga.yaml
@@ -49,6 +53,7 @@ passes only on each runner's verdict line, never on an exit code.
 | job | runs | passes on |
 |---|---|---|
 | `check` | `tb/efpga/run_diff.sh` (flow `efpga-diff`) | `TB PASS diff=` |
+| `prove` | `tb/efpga/run_equiv.sh` (flow `efpga-equiv`) | `TB PASS equiv=` |
 | `run`, a SoC with SRAM | `tb/mosaic_soc/run_fw.sh` (flow `tb-soc-fw`) | `EXIT SUCCESS` |
 | `run`, a SoC without SRAM (Block A) | `tb/mosaic_soc/run_generic.sh` (flow `tb-soc-generic`); no `--test` | `EXIT SUCCESS` |
 | `macro` | `tb/efpga/run_netlist.sh` (flow `efpga-macro`), writes `build/efpga_netlist/fabric` | `TB PASS netlist=` |
@@ -87,6 +92,13 @@ says so. The sweep's `efpga_chip` died in 3 s on 2026-11-24 for want of one.
   design does nothing the stimulus reaches. `TB FAIL reason=compilation` is the
   design itself (ports not the shell's, or more logic cells than the preset
   has: 64 in `small`, 384 in `medium`).
+- **`prove` fails**: `WRONG <design>: cex_<n>` is a counterexample in cycle
+  `n`: the fabric and the RTL differ for some inputs. `check` on the same
+  design gives the cycles of a random run, if it meets them. `unknown` is an
+  engine past `EQUIV_TIMEOUT` (600 s); `yosys_failed` the netlist, see the
+  `.log` beside the `.abc` in `build/efpga_equiv/obj/<design>/`. A
+  `WRONG <design>_with_<other>` is a negative control that found no
+  difference, and means the check itself proves nothing.
 - **`run` fails without `EXIT SUCCESS`**: read `stdout_tail`. `eFPGA compilation
   failed` is the design (ports not the shell's, or it does not fit).
 - **`harden` fails**: the step's own line says where. `BLOCK FAIL` is the layout

@@ -64,7 +64,7 @@ MOSAIC_CFG=configs/mosaic_picorv32.yaml tb/mosaic_soc/run_generic.sh
 ./mosaic flow-runner run tb-soc-generic    --config configs/mosaic_picorv32.yaml
 ```
 
-`./mosaic flow-runner list` prints all 24 registered flows. A flow run outside a
+`./mosaic flow-runner list` prints all 25 registered flows. A flow run outside a
 Nix shell enters `nix develop .#sim` by itself, except the hardening flows, the
 Python suite and gate-level simulation.
 
@@ -72,9 +72,9 @@ Python suite and gate-level simulation.
 
 `scripts/run_sweep.sh` runs every suite in sequence: the Python suite, the
 `tb-matrix` validation tier, the subsystem benches, the wrapper benches, the
-thirteen eFPGA steps, the wake demonstration on each fabric and for each wrapped
+fourteen eFPGA steps, the wake demonstration on each fabric and for each wrapped
 core, the multiprocessor demonstration on each fabric, the firmware run, and
-the Block A checks including gate-level simulation. It has 52 steps. Six of
+the Block A checks including gate-level simulation. It has 53 steps. Six of
 them run only when named. `efpga_netlist` hardens the fabric of `small`, times
 it and the bench designs at nine corners and simulates its netlist, about 4
 hours. `efpga_diff_netlist`, after it, checks the example designs against their
@@ -114,6 +114,47 @@ matches the current sources (a change to the generator or under `flow/` moves
 them); before 2026-11-27 the steps stopped at once with `no bundle of
 configs/mosaic_block_efpga.yaml for these sources`. `./mosaic efpga harden` runs
 the same script after `./mosaic flow-preflight efpga`'s checks.
+
+### Every night
+
+`scripts/nightly.sh` runs the sweep's default steps once a night, from a
+systemd user timer, in its own unit:
+
+```bash
+scripts/nightly.sh install           # the timer, every night at 02:30
+scripts/nightly.sh status            # the timer, a run in progress, the last nights
+scripts/nightly.sh run [--only RE]   # one guarded sweep now
+scripts/nightly.sh units             # the unit files install writes
+scripts/nightly.sh uninstall         # the timer; build/nightly/ stays
+```
+
+Each night writes `build/nightly/<date>_<time>/`: the sweep's logs and
+`results.tsv`, and a `REPORT` whose first line is the verdict (`NIGHTLY PASS`,
+`FAIL`, `SKIPPED` or `STOPPED`). The `REPORT` also lists the steps that passed
+the previous night and fail now, and those fixed since. It names the commit
+and how many files were uncommitted, because the sweep tests the tree as it
+is. It also names any file that changed while the sweep ran.
+`build/nightly/latest` is the last night, `history.tsv` one line per night,
+and a failure or a stop sends a desktop notification. Fourteen nights are
+kept.
+
+The machine is the one people work on, so the sweep stays out of their way:
+
+| Guard | What it does |
+|---|---|
+| Before it starts | it does not start while a sweep, a simulator, a synthesis, nextpnr or a physical flow runs, or with under 8 GiB of memory and swap or 20 GiB of disk free |
+| While it runs | it stops, keeping the steps it ran, when OpenROAD, KLayout, Magic, Netgen or another sweep starts outside its unit, when memory and swap fall under 2 GiB, or after 5 hours; the unit's cgroup ends every process it started |
+| Priority | nice 19, idle I/O, `OOMScoreAdjust=1000`: a shortage kills the sweep first |
+| PDKs | `PDK_ROOT` and `PDK` are unset; the opt-in steps never run |
+| Where it writes | `build/nightly/` and the build directories the steps always use |
+
+A user timer runs while its user is logged in (`loginctl enable-linger` makes
+it run without a login), and a night the machine is off or asleep is not made
+up at boot. On 2026-11-28, `run` passed six steps in 9 minutes. Every
+process of the unit ran at nice 19 and idle I/O with an OOM score of 1000,
+and none had `PDK_ROOT`. It refused to start while a process named `yosys`
+ran, and stopped 18 s after one named `klayout` started, leaving no process
+in its cgroup.
 
 ## tb-matrix: coverage of the design space
 

@@ -23,6 +23,10 @@ and passes only on each runner's verdict line
 # every cycle (see "A design against its RTL"). No test needed; minutes.
 ./mosaic efpga check my_design.v
 
+# The same proved, for every input in every cycle (see "A design proved equal
+# to its RTL"). Minutes.
+./mosaic efpga prove my_design.v
+
 # The design loaded by the SoC's firmware from flash and simulated; --test is
 # your C check.
 ./mosaic efpga run my_design.v --test my_design_test.c
@@ -71,6 +75,7 @@ tasks through the TDU. The configuration key `soc.efpga` puts it in the SoC:
 | The key, and a SoC that has it | `soc.efpga` in `util/mosaic_gen/core_registry.py`; `configs/mosaic_efpga_demo.yaml` |
 | Eight user designs, and the benches of the fabric and of the wrapper | `tb/efpga/` |
 | The check of a design against its RTL on the fabric | `./mosaic efpga check`; `tb/efpga/run_diff.sh`, `tb_efpga_diff.sv`, `diff_designs.py`, `load_bitstream.svh` |
+| The proof of the same | `./mosaic efpga prove`; `tb/efpga/run_equiv.sh`, `equiv_top.sv`, `equiv_load.py` |
 | The driver, with a task through the TDU, and the load at cold boot | `sw/firmware/common/efpga.h`; `cold_boot.c` and `util/mosaic_gen/pack_flash.py --efpga` |
 | The shell, and the command from a user's Verilog to a simulation, which times the design on a hardened fabric | `efpga_gen.py --shell`; `EFPGA_DESIGN=<design>.v tb/mosaic_soc/run_fw.sh`, `EFPGA_MACRO`, `EFPGA_VIEWS`, `EFPGA_DIV`; `mosaic_efpga_design` in `tb/tools.sh` |
 | The firmware and the runner of the SoC test | `tb/mosaic_soc/prog_efpga/`, `tb/mosaic_soc/run_efpga.sh` |
@@ -79,8 +84,8 @@ tasks through the TDU. The configuration key `soc.efpga` puts it in the SoC:
 | The wrapper and the macro hardened as one block, its timing and its bench | `flow/librelane/scripts/efpga_block.sh`, `efpga_block_sta.sh`; `tb/efpga/run_block.sh`, `tb_efpga_block.sv` |
 | Block A's SoC with the fabric, its RTL test, and the same hardening, timing and bench with the macro in it | `configs/mosaic_block_efpga.yaml`, `flow/librelane/experimental/mosaic_block_efpga.sv`; `EFPGA_DESIGN` of `tb/mosaic_soc/run_generic.sh`; `efpga_block.sh` with a SoC configuration, `gen_filelist.py --efpga-macro`; `tb/efpga/run_soc_block.sh`, `tb_efpga_soc.sv` |
 | The same SoC with its own GF180MCU pad ring and a wafer.space 1x1 slot | `flow/librelane/experimental/mosaic_chip_efpga.sv`, `chip.sdc`, `pdn_chip.tcl`; `flow/librelane/slots/slot_1x1_efpga.yaml`; `EFPGA_CHIP` of `efpga_block.sh`; pad models in `tb/efpga/gf180_pads.sv` |
-| One command for the four jobs, and its checks | `./mosaic efpga check`, `run`, `macro`, `harden` (`harness/skills/efpga.py`); `./mosaic flow-preflight efpga`; `flow/librelane/scripts/efpga_harden.sh` |
-| The regression steps | `efpga_fabric`, `efpga_wrapper`, `efpga_powerup`, `efpga_diff`, `efpga_soc`, `efpga_design`, `efpga_log`, `efpga_floonoc`, `efpga_serv`, `efpga_medium`, `efpga_task`, `efpga_blocka`, `efpga_synth`, and `efpga_netlist`, `efpga_diff_netlist`, `efpga_block`, `efpga_block_soc`, `efpga_chip` and `efpga_timed`, run only when named, in `scripts/run_sweep.sh` |
+| One command for the eFPGA's jobs, and its checks | `./mosaic efpga new`, `check`, `prove`, `run`, `macro`, `harden` (`harness/skills/efpga.py`); `./mosaic flow-preflight efpga`; `flow/librelane/scripts/efpga_harden.sh` |
+| The regression steps | `efpga_fabric`, `efpga_wrapper`, `efpga_powerup`, `efpga_diff`, `efpga_equiv`, `efpga_soc`, `efpga_design`, `efpga_log`, `efpga_floonoc`, `efpga_serv`, `efpga_medium`, `efpga_task`, `efpga_blocka`, `efpga_synth`, and `efpga_netlist`, `efpga_diff_netlist`, `efpga_block`, `efpga_block_soc`, `efpga_chip` and `efpga_timed`, run only when named, in `scripts/run_sweep.sh` |
 
 Block A's SoC with the fabric of `small` as a macro has a layout that is clean in
 every signoff check and accepted by MOSAIC's PPA gate, on which the designs meet
@@ -845,6 +850,64 @@ Faults it finds: 20 bits set in the bitstream of `shell_regs`, picked at
 random, each flipped alone and loaded in file order in Verilator. 16 runs
 failed with `output_mismatch`, and the 4 whose bit was in a frame header with
 `strobe_lines_not_all_pulsed`. None passed.
+
+### A design proved equal to its RTL
+
+`./mosaic efpga prove my_design.v` (`tb/efpga/run_equiv.sh`) proves what
+`check` tests. Every output the design has is equal on its RTL and on the
+fabric configured with it, for every input in every cycle, where `check`
+draws 2000 random cycles at each of three seeds. The designs are compiled as
+`run_diff.sh` compiles them. `equiv_top.sv` holds one design's RTL and the
+fabric core, bound to the shell's inputs as `tb_efpga_diff.sv` binds them. Its
+one output, `bad`, is high in a cycle where a compared bit differs. What is
+compared, the outputs a design lacks, and the reset are the bench's: `rst_n`
+is low in cycles 0 to 3, and a design with it is compared from cycle 4.
+
+Yosys 0.62 (`nix develop .#efpga`, which the script enters) writes the
+configuration. `equiv_load.py` turns the design's stream into a VCD of
+`FrameData` and `FrameSelect`, each frame driven as `load_bitstream.svh`
+drives it. `sim -r -w` replays the VCD into the 6514 configuration latches
+of `small` and keeps their final values as their initial state. The frame
+ports are then tied to 0, so no latch can change again, and `opt` folds each
+latch into its constant. What remains is the design as the fabric's routing
+and LUTs build it. Every flip-flop starts at 0: the fabric's, as the loader
+leaves them, and the design's. ABC's `pdr` must find an invariant that keeps
+`bad` low, and `dprove` must reach the same verdict by pairing the
+flip-flops of the two sides. `EQUIV_TIMEOUT` (600 s) bounds each engine.
+Each design's negative control, the fabric loaded with the next design's
+stream (or with none, for a design alone), must give a counterexample.
+`TB PASS equiv=` is printed once, after every proof and every control gave
+its expected result. A Yosys other than the pinned one is refused: an
+`oss-cad-suite` on `PATH` brings its own.
+
+On 2026-11-28 the six examples were proved, and their six controls each gave
+a counterexample in cycle 4, in 9 minutes at 0.68 GB (sweep step
+`efpga_equiv`). ABC takes under 0.1 s a proof. The rest is Yosys's replay of
+the load, about 35 s a stream. For `shell_regs`, `dprove`'s correspondence
+of the flip-flops reduces the miter's 68 to 8, and `pdr`'s invariant has 64
+clauses. On `medium` (`--preset medium`), `shell_regs` and `task_fsm` were
+proved and their controls failed in 24 minutes at 3.6 GB, about 5 minutes a
+stream for the fabric's 8x8 tiles.
+
+Faults it finds: as for the bench, 12 bits that `shell_regs` sets, picked at
+random, each cleared alone in the last write of its frame. The proof gave a
+counterexample for 10 of them, in cycles 4 to 6, and the bench failed those
+10 at all three seeds in Verilator. For the other 2, the proof found the
+fabric still equal to the design, and the bench passed them: those bits
+change nothing the design uses. The bench can only say it found no
+difference; the proof shows there is none.
+
+What it does not cover:
+
+- the hardened fabric's netlist, which `check --macro` simulates;
+- the load itself: the half-written configurations of
+  [the order of the frames](#the-order-of-the-frames) are the bench's and the
+  wrapper's to test, and the proof starts from the loaded configuration;
+- `mosaic_efpga.sv`: the binding is the bench's, which copies the wrapper's
+  with `CLKDIV` 0, and the wrapper has its own benches;
+- clocking: every flip-flop is taken on one clock, an asynchronous reset as a
+  synchronous one (`async2sync`), and every flip-flop starts at 0, as in
+  Verilator.
 
 ### The wrapper alone
 

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import sys
 
 import pytest
 
@@ -15,6 +16,9 @@ from harness.core import REPO_ROOT
 _spec = importlib.util.spec_from_file_location("diff_designs", REPO_ROOT / "tb/efpga/diff_designs.py")
 dd = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(dd)
+_spec = importlib.util.spec_from_file_location("equiv_load", REPO_ROOT / "tb/efpga/equiv_load.py")
+el = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(el)
 
 BUS = {"clk": 1, "rst_n": 1, "valid": 1, "we": 1, "be": 4, "addr": 8, "wdata": 32,
        "ack": 1, "rdata": 32, "io_in": 8, "io_out": 8, "io_oeb": 8}
@@ -59,3 +63,23 @@ def test_the_ports_are_read_from_what_efpga_gen_wrote(tmp_path):
         "ports": {name: {"direction": "input", "bits": list(range(w))}
                   for name, w in TASK.items()}}}}))
     assert dd.ports(tmp_path, "task_count") == TASK
+
+
+def test_the_proof_loads_the_frames_of_the_stream_as_the_bench_drives_them():
+    """tb/efpga/run_equiv.sh proves the fabric as equiv_load.py loads it: each
+    frame of the loader's stream, its first data word on row ROWS, its strobe
+    bits in its column; check words, the end word and the CRC are not loaded."""
+    sys.path.insert(0, str(REPO_ROOT / "util/mosaic_gen"))
+    import efpga_gen
+    frames = [[2 << 27 | 0b101, 0x11111111, 0x22222222], [1, 0xA, 0xB]]
+    words = efpga_gen.seal([efpga_gen.SYNC], frames, 1 << 20)
+    loaded = el.frames(words, 2)
+    assert loaded == [(2, frames[0][0], frames[0][1:]), (0, 1, [0xA, 0xB])]
+    geometry = {"rows": 2, "cols": 4, "frame_bits_per_row": 32, "max_frames_per_col": 20}
+    vcd = el.vcd(geometry, loaded, "equiv_top").splitlines()
+    value = lambda t: int(vcd[vcd.index(t) + 1].split()[0][1:], 2)
+    assert value("#10") == 0x11111111 << 64 | 0x22222222 << 32  # rows 2 and 1; 0 and 3 hold none
+    assert value("#12") == 0b101 << 40 and value("#16") == 0  # column 2's strobe lines, a pulse
+    assert "$var wire 4 h9 io_in $end" in vcd  # the shell's other inputs, held at 0
+    with pytest.raises(SystemExit, match="no end word"):
+        el.frames(words[:-1], 2)

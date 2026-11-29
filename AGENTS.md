@@ -55,6 +55,7 @@ flow and current status.
     `tb/mosaic_soc/run_generic.sh` with `EFPGA_DESIGN`,
     `tb/efpga/run_powerup.sh`, `tb/efpga/run_netlist.sh`,
     `tb/efpga/run_block.sh`, `tb/efpga/run_soc_block.sh`, `tb/efpga/run_diff.sh`,
+    `tb/efpga/run_equiv.sh`,
     `flow/librelane/scripts/efpga_synth.sh`, `efpga_harden.sh` and
     `./mosaic efpga`. It removes
     the PDK variables and gives the tools their own `HOME`

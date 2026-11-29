@@ -257,6 +257,17 @@ FLOWS: Dict[str, Dict[str, Any]] = {
         "evidence": False,
         "timeout": 2 * 3600,      # a netlist's build and runs; the RTL takes minutes
     },
+    "efpga-equiv": {
+        "cmd": ["bash", "tb/efpga/run_equiv.sh"],
+        "marker": r"^TB PASS equiv=",
+        "description": "eFPGA designs proved equal to their RTL on the fabric configured with them",
+        "effect": "execute",
+        "cost": "minutes",
+        "scopes": ["testbench", "simulation", "integration", "physical"],
+        "approval": False,
+        "evidence": False,
+        "timeout": 2 * 3600,      # each engine is bounded by EQUIV_TIMEOUT
+    },
     # ── generator/config pytests ──
     # Gate-level simulation of the ROUTED netlist. Registered as a flow, and
     # required for a physical claim, because of what 2026-08-12 established:

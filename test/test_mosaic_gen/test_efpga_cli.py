@@ -60,6 +60,15 @@ def test_check_passes_the_designs_and_the_fabric(monkeypatch, tmp_path):
     assert kw["env"] == {"EFPGA_PRESET": "medium"}
 
 
+def test_prove_passes_the_designs_and_the_fabric(monkeypatch):
+    monkeypatch.chdir(REPO_ROOT)
+    r = _Runner()
+    assert efpga.prove_designs(["tb/efpga/shell_regs.v"], preset="medium", runner=r).ok
+    (flow, kw), = r.calls
+    assert flow == "efpga-equiv"
+    assert kw["extra_args"] == [SHELL_REGS] and kw["env"] == {"EFPGA_PRESET": "medium"}
+
+
 def test_check_on_a_macro_runs_its_netlist(monkeypatch, tmp_path):
     monkeypatch.setattr(efpga, "check_pdk", lambda root, rep: None)
     macro = _macro(tmp_path)
@@ -68,13 +77,14 @@ def test_check_on_a_macro_runs_its_netlist(monkeypatch, tmp_path):
     assert r.calls[0][1]["env"] == {"EFPGA_PRESET": "small", "EFPGA_NETLIST": str(macro)}
 
 
+@pytest.mark.parametrize("job", ["check_designs", "prove_designs"])
 @pytest.mark.parametrize("designs,kwargs,expect", [
     (["no/such.v"], {}, f"no design at {REPO_ROOT}/no/such.v"),
     ([SHELL_REGS], {"preset": "huge"}, "no preset huge"),
 ])
-def test_what_check_refuses_before_running(designs, kwargs, expect):
+def test_what_check_and_prove_refuse_before_running(job, designs, kwargs, expect):
     r = _Runner()
-    result = efpga.check_designs(designs, runner=r, **kwargs)
+    result = getattr(efpga, job)(designs, runner=r, **kwargs)
     assert not result.ok and not r.calls
     assert any(expect in e for e in result.errors), result.errors
 
@@ -344,6 +354,7 @@ def test_the_sweep_steps_use_the_same_script():
 # ── the flows ────────────────────────────────────────────────────────
 @pytest.mark.parametrize("flow,verdict", [
     ("efpga-diff", "TB PASS diff=small designs=shell_regs simulators=icarus,verilator runs=10"),
+    ("efpga-equiv", "TB PASS equiv=small designs=shell_regs proofs=1 controls=1"),
     ("efpga-macro", "TB PASS netlist=small tiles=7"),
     ("efpga-harden", "TB PASS block=mosaic_chip_efpga fabric=small"),
 ])

@@ -41,8 +41,8 @@ Each command is a *skill*: a deterministic Python module under
 | `config-author` | `generate`, `validate`, `presets`, `wake-demo <core>`, `eval`: write and check configurations |
 | `soc-from-prompt` | `plan` and `run`: turn a text request into a configuration, and with `--run` generate and simulate it |
 | `topo-viz` | `check` (semantic checks on a configuration) and `render` (logical and chip diagrams as HTML or SVG) |
-| `flow-runner` | `list` and `run <flow>`: the 24 registered flows, with timeouts and pass markers |
-| `efpga` | `new <name>` (a design and its check to start from), `check <design.v>` (its RTL against the fabric configured with it), `run <design.v>` (simulated, timed first with `--macro`), `macro`, `harden`: the eFPGA's jobs, checked before they start |
+| `flow-runner` | `list` and `run <flow>`: the 25 registered flows, with timeouts and pass markers |
+| `efpga` | `new <name>` (a design and its check to start from), `check <design.v>` (its RTL against the fabric configured with it), `prove <design.v>` (the same, for every input in every cycle), `run <design.v>` (simulated, timed first with `--macro`), `macro`, `harden`: the eFPGA's jobs, checked before they start |
 | `tb-smith` | `generate`, `run`, `wake-demo`: the testbench for one wrapped core |
 | `tb-matrix` | `axes`, `plan`, `run`, `report`: coverage of the configuration space |
 | `wrapper-smith` | `families`, `fetch`, `analyze`, `scaffold`: integrate a new core |

@@ -962,7 +962,7 @@ def cmd_flow_runner(args):
 
 def cmd_efpga(args):
     from .skills import efpga
-    if os.environ.get("MOSAIC_AGENT_TOOL") == "1" and args.efpga_cmd not in ("new", "check", "run"):
+    if os.environ.get("MOSAIC_AGENT_TOOL") == "1" and args.efpga_cmd not in ("new", "check", "prove", "run"):
         _print_result(SkillResult(
             ok=False, skill="efpga",
             summary="physical flow requires an explicit user-run command",
@@ -978,6 +978,8 @@ def cmd_efpga(args):
     elif args.efpga_cmd == "check":
         result = efpga.check_designs(args.design, preset=args.preset, macro=args.macro,
                                      on_output=output)
+    elif args.efpga_cmd == "prove":
+        result = efpga.prove_designs(args.design, preset=args.preset, on_output=output)
     elif args.efpga_cmd == "run":
         result = efpga.run_design(args.design, config=args.config, test=args.test,
                                   macro=args.macro, layout=args.layout, div=args.div,
@@ -1804,6 +1806,13 @@ def main():
                           help="the fabric, configs/efpga/<preset>.csv (default: %(default)s)")
     ef_check.add_argument("--macro", help="the fabric hardened (mosaic efpga macro): check "
                                            "on its netlist instead of the RTL")
+    ef_prove = ef_sub.add_parser(
+        "prove", help="The same proved: equal to their RTL on the fabric for every input in "
+                      "every cycle (formal, minutes; no test needed)")
+    ef_prove.add_argument("design", nargs="+",
+                          help="modules named after their files, with the shell's ports")
+    ef_prove.add_argument("--preset", default="small",
+                          help="the fabric, configs/efpga/<preset>.csv (default: %(default)s)")
     ef_run = ef_sub.add_parser(
         "run", help="A Verilog design in the SoC's eFPGA, loaded by its firmware and simulated")
     ef_run.add_argument("design", help="a module named after its file, with the shell's ports")
