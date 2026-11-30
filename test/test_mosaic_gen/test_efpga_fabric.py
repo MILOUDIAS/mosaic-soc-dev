@@ -418,8 +418,22 @@ def test_the_task_ports_are_where_the_wrapper_drives_them():
     assert held.count(".I1(1'b0)") == 1
 
 
+def test_the_interrupt_is_where_the_wrapper_reads_it():
+    """hw/efpga/mosaic_efpga.sv takes irq from FAB2RAM_C.I2 of the first row,
+    as ack and task_done, and holds it at 0 while the fabric is cut off; the
+    shell holds it low for a design without it."""
+    pins = _pins(efpga_gen.shell_wrapper("all", _all_ports(MEDIUM), MEDIUM))
+    assert pins["irq"] == ("X7Y8.FAB2RAM_C", "OutPass4_frame_config_mux", "I2")
+    wrapper = (REPO_ROOT / "hw/efpga/mosaic_efpga.sv").read_text()
+    assert "irq_o <= fab_en & (fab_tick ? FAB2RAM_C_O[2] : irq_o);" in wrapper
+    held = efpga_gen.shell_wrapper("leds", {"clk": ("input", 1)}, SMALL)
+    assert held.count(".I2(1'b0)") == 1
+    assert ".I2(1'b0)" not in efpga_gen.shell_wrapper("job", {"irq": ("output", 1)}, SMALL)
+
+
 @pytest.mark.parametrize("ports, error", [
-    ({"irq": ("output", 1)}, "port irq .* is not in the shell"),
+    ({"dma_req": ("output", 1)}, "port dma_req .* is not in the shell"),
+    ({"irq": ("output", 2)}, "port irq .* is not in the shell"),
     ({"addr": ("input", 30)}, "port addr .* is not in the shell"),
     ({"ack": ("input", 1)}, "port ack .* is not in the shell"),
     ({"io_out": ("output", 8)}, "io_out and io_oeb go together"),

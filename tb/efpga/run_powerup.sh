@@ -10,7 +10,7 @@
 #      configuration outputs random until a clear.
 #   2. Build the bench with Icarus and with the pinned Verilator.
 #   3. In each simulator: four seeds that must pass, one fabric that names a
-#      design by chance, and two controls that must each fail for the reason
+#      design by chance, and three controls that must each fail for the reason
 #      expected of them.
 #
 # Pass criterion: "TB PASS" on stdout, printed once, after every run gave the
@@ -101,7 +101,8 @@ seed4         pass                       +seed=4
 tag_match     pass                       +seed=5 +tag_match
 fab_en_stuck  pads_driven_while_cut_off  +seed=1 +fault=fab_en_stuck
 no_clear      no_clear_after_power_up    +seed=1 +fault=no_clear
+irq_ungated   irq_while_cut_off          +seed=1 +fault=irq_ungated
 EOF
 done
-[ $FAILED -eq 0 ] && [ $RUNS -eq 14 ] || { echo "TB FAIL reason=a_run_did_not_give_the_expected_result"; exit 1; }
+[ $FAILED -eq 0 ] && [ $RUNS -eq 16 ] || { echo "TB FAIL reason=a_run_did_not_give_the_expected_result"; exit 1; }
 echo "TB PASS powerup=mosaic_efpga fabric=noise simulators=icarus,verilator runs=$RUNS"

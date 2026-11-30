@@ -71,12 +71,12 @@ tasks through the TDU. The configuration key `soc.efpga` puts it in the SoC:
 | The fabric presets `small` (4x4) and `medium` (8x8) | `configs/efpga/small.csv`, `configs/efpga/medium.csv` |
 | The generator, which runs FABulous, Yosys, nextpnr and `bit_gen` | `util/mosaic_gen/efpga_gen.py` |
 | The tool shell | `nix develop .#efpga` (`flake.nix`, `util/efpga-requirements.txt`) |
-| The wrapper: loader and unload, isolation, bus timeout, the TDU's worker slot | `hw/efpga/mosaic_efpga.sv`; the TDU's pop for it in `hw/tdu/rtl/tdu.sv` |
+| The wrapper: loader and unload, isolation, bus timeout, the TDU's worker slot, the design's interrupt | `hw/efpga/mosaic_efpga.sv`; the TDU's pop for it in `hw/tdu/rtl/tdu.sv`; source 52 of the PLIC in `hw/mosaic_soc/peripheral_subsystem.sv.tpl` |
 | The key, and a SoC that has it | `soc.efpga` in `util/mosaic_gen/core_registry.py`; `configs/mosaic_efpga_demo.yaml` |
-| Eight user designs, and the benches of the fabric and of the wrapper | `tb/efpga/` |
+| Nine user designs, and the benches of the fabric and of the wrapper | `tb/efpga/` |
 | The check of a design against its RTL on the fabric | `./mosaic efpga check`; `tb/efpga/run_diff.sh`, `tb_efpga_diff.sv`, `diff_designs.py`, `load_bitstream.svh` |
 | The proof of the same | `./mosaic efpga prove`; `tb/efpga/run_equiv.sh`, `equiv_top.sv`, `equiv_load.py` |
-| The driver, with a task through the TDU, and the load at cold boot | `sw/firmware/common/efpga.h`; `cold_boot.c` and `util/mosaic_gen/pack_flash.py --efpga` |
+| The driver, with a task through the TDU, the design's interrupt, and the load at cold boot | `sw/firmware/common/efpga.h`; `cold_boot.c` and `util/mosaic_gen/pack_flash.py --efpga` |
 | The shell, and the command from a user's Verilog to a simulation, which times the design on a hardened fabric | `efpga_gen.py --shell`; `EFPGA_DESIGN=<design>.v tb/mosaic_soc/run_fw.sh`, `EFPGA_MACRO`, `EFPGA_VIEWS`, `EFPGA_DIV`; `mosaic_efpga_design` in `tb/tools.sh` |
 | The firmware and the runner of the SoC test | `tb/mosaic_soc/prog_efpga/`, `tb/mosaic_soc/run_efpga.sh` |
 | The synthesis for GF180MCU | `flow/librelane/scripts/efpga_synth.sh`, `gf180_latch_map.v` |
@@ -85,7 +85,7 @@ tasks through the TDU. The configuration key `soc.efpga` puts it in the SoC:
 | Block A's SoC with the fabric, its RTL test, and the same hardening, timing and bench with the macro in it | `configs/mosaic_block_efpga.yaml`, `flow/librelane/experimental/mosaic_block_efpga.sv`; `EFPGA_DESIGN` of `tb/mosaic_soc/run_generic.sh`; `efpga_block.sh` with a SoC configuration, `gen_filelist.py --efpga-macro`; `tb/efpga/run_soc_block.sh`, `tb_efpga_soc.sv` |
 | The same SoC with its own GF180MCU pad ring and a wafer.space 1x1 slot | `flow/librelane/experimental/mosaic_chip_efpga.sv`, `chip.sdc`, `pdn_chip.tcl`; `flow/librelane/slots/slot_1x1_efpga.yaml`; `EFPGA_CHIP` of `efpga_block.sh`; pad models in `tb/efpga/gf180_pads.sv` |
 | One command for the eFPGA's jobs, and its checks | `./mosaic efpga new`, `check`, `prove`, `run`, `macro`, `harden` (`harness/skills/efpga.py`); `./mosaic flow-preflight efpga`; `flow/librelane/scripts/efpga_harden.sh` |
-| The regression steps | `efpga_fabric`, `efpga_wrapper`, `efpga_powerup`, `efpga_diff`, `efpga_equiv`, `efpga_soc`, `efpga_design`, `efpga_log`, `efpga_floonoc`, `efpga_serv`, `efpga_medium`, `efpga_task`, `efpga_blocka`, `efpga_synth`, and `efpga_netlist`, `efpga_diff_netlist`, `efpga_block`, `efpga_block_soc`, `efpga_chip` and `efpga_timed`, run only when named, in `scripts/run_sweep.sh` |
+| The regression steps | `efpga_fabric`, `efpga_wrapper`, `efpga_powerup`, `efpga_diff`, `efpga_equiv`, `efpga_soc`, `efpga_design`, `efpga_log`, `efpga_floonoc`, `efpga_serv`, `efpga_medium`, `efpga_task`, `efpga_irq`, `efpga_blocka`, `efpga_synth`, and `efpga_netlist`, `efpga_diff_netlist`, `efpga_block`, `efpga_block_soc`, `efpga_chip` and `efpga_timed`, run only when named, in `scripts/run_sweep.sh` |
 
 Block A's SoC with the fabric of `small` as a macro has a layout that is clean in
 every signoff check and accepted by MOSAIC's PPA gate, on which the designs meet
@@ -193,8 +193,9 @@ With this key the generator puts the wrapper and the fabric of the preset in
 | The registers (`BITSTREAM`, `STATUS`, `CONTROL`, `TAG`, `TASK`, `RESULT`) | `0x200C_0000`: the always-on peripheral `efpga` of `configs/general.hjson` |
 | The user window | `0x5000_0000`, 4 KB: a slave of the system crossbar |
 | The fabric | `<bundle>/generated/efpga/`: `efpga_gen.py` without designs |
+| The design's interrupt | source 52 of the PLIC, `efpga_intr` of `configs/general.hjson` ([The design's interrupt](#the-designs-interrupt)) |
 | The pads | two per row of the preset, 8 for `small` and 16 for `medium`: pad `k` of the fabric is the last option of the pad that carries `gpio_k` (`configs/pad_cfg.py`); `pad_control` gives it to the fabric only on request |
-| The addresses, for firmware | `MOSAIC_EFPGA_BASE`, `MOSAIC_EFPGA_WINDOW_BASE` and `MOSAIC_EFPGA_WINDOW_SIZE` in `mosaic_memory_map.h`, with `MOSAIC_EFPGA_PADS` and the `pad_control` register and value of each pad; `MOSAIC_ASM_EFPGA_BASE` and `MOSAIC_ASM_EFPGA_WINDOW_BASE` in `mosaic_memory_map.inc` |
+| The addresses, for firmware | `MOSAIC_EFPGA_BASE`, `MOSAIC_EFPGA_WINDOW_BASE` and `MOSAIC_EFPGA_WINDOW_SIZE` in `mosaic_memory_map.h`, with `MOSAIC_EFPGA_PLIC_SOURCE`, `MOSAIC_EFPGA_PADS` and the `pad_control` register and value of each pad; `MOSAIC_ASM_EFPGA_BASE` and `MOSAIC_ASM_EFPGA_WINDOW_BASE` in `mosaic_memory_map.inc` |
 
 The always-on domain is neither clock-gated nor power-gated. The wrapper takes
 the reset of the bus (`rst_n_sync && debug_reset_n`), out of which it keeps a
@@ -279,6 +280,7 @@ named after its file, with any of these ports and no other.
 | `io_out`, `io_oeb` | output | the pads, `io_oeb` low driving one; the two go together, as wide |
 | `task_valid`, `task_id[15:0]` | input | a task of the TDU ([As a worker of the TDU](#as-a-worker-of-the-tdu)) |
 | `task_done`, `task_result[31:0]` | output | its end, in the handshake of the user window |
+| `irq` | output | the design's interrupt, a level ([The design's interrupt](#the-designs-interrupt)) |
 
 The pads of the shell are as wide as the design wants, up to the preset's: 8
 for `small`, 16 for `medium`; pad `k` is bit `k`. Every pad beyond the
@@ -294,7 +296,8 @@ is typed in; until 2026-11-28 they were read from the repository, so
 top_wrapper, `<design>.shell.v`, which puts each port bit on the cell and pin
 of the edge the wrapper drives. Without `ack` the shell holds it low, so the
 wrapper's timeout answers every request; without `io_oeb` it holds every pad
-released; without `task_done` it holds it low, so no task ends. Any other
+released; without `task_done` it holds it low, so no task ends; without `irq` it holds it
+low, so the design raises no interrupt. Any other
 output of the fabric a design leaves unbound would follow
 its default route ([Limits](#limits)). `efpga_gen.py --fabric <bundle>/generated/efpga`
 compiles for the fabric already in a SoC's bundle instead of generating one.
@@ -437,6 +440,58 @@ With the TDU's filter of the slot's head removed, the run ends at check 19
 (`0x4000_0013`): the slot took the hart's descriptor (measured once on
 2026-10-21, not part of the sweep).
 
+### The design's interrupt
+
+A design with the shell's `irq` output can interrupt a hart: firmware starts
+a job, sleeps, and wakes when the design is done. `irq` is a level. The
+wrapper takes it on the pulses of the fabric's clock, as it takes `ack`, and
+holds it at 0 whenever the fabric is not connected: while it loads or unloads,
+and while it is isolated. It is source 52 of the PLIC (`efpga_intr` in the
+list of `configs/general.hjson`, `MOSAIC_EFPGA_PLIC_SOURCE` for firmware), and
+`STATUS[6]` reads it. Without the key the source is tied to 0. Without a PLIC
+(`plic: false`, as in Block A's SoC, `configs/mosaic_block_efpga.yaml`) the
+interrupt reaches no hart, `STATUS[6]` alone shows it, and the header names no
+source. The design keeps `irq` high until firmware tells it, through the user
+window, to drop it.
+
+`efpga.h` has `mosaic_efpga_irq_enable(target, on)`, which gives the source
+priority 1 and sets or clears its bit for a context of the PLIC (`target`, a
+hart's `mhartid`); `mosaic_efpga_irq_pending()`; and `mosaic_plic_claim` and
+`mosaic_plic_complete`. The PLIC holds a source pending from the cycle it rose
+until a claim, enabled or not: an interrupt raised while the source was
+disabled reaches the hart once it is enabled, even if the design has dropped
+it since. A level still high when its claim is completed is pending again at
+once.
+
+The example is `tb/efpga/irq_job.v`. A write to word 0 starts a job of that
+many clocks of the fabric; at its end `irq` rises, and a write to word 1 drops
+it. Its check, `tb/efpga/irq_job_test.c`, runs on TITAN, in place from flash:
+
+- connected, before any job, no interrupt anywhere;
+- a job of 4,095 clocks, which TITAN sleeps through in `wfi` with `mie` set
+  for the PLIC and for the CLINT's timer as a backstop, and `mstatus.MIE`
+  clear, so no trap is taken: it must wake on the PLIC alone, and the job must
+  still have been running when it went to sleep;
+- the level: claimed, pending again at its completion while the design holds
+  it, gone once the design dropped it;
+- the mask: with the source disabled, a job's interrupt does not reach the
+  hart, and reaches it once the source is enabled;
+- the cut-off: isolating the fabric drops an interrupt that is high, and
+  connected again without the user reset, the design raises it again.
+
+The sweep step `efpga_irq` boots the demonstration SoC with it. On 2026-11-30 it
+passed in 905 s, the run ending at 63 ms of simulated time; `irq_job` takes 49
+of the 64 logic cells of `small`. TITAN executes the check in place from flash,
+and the cv32e20's `-march` (`rv32emc`) names no Zicsr, so the check's CSR
+instructions ask for it themselves (`.option arch, +zicsr`).
+
+The step was checked once against a control, which is not in the sweep:
+`peripheral_subsystem.sv.tpl` with the PLIC's source `efpga_intr` tied to 0.
+The same run then failed at check 4 (exit value 0x40000004), with TITAN woken
+by the CLINT's backstop timer, not by the PLIC (2026-11-30). The cv32e20
+prints "Illegal instruction" for the check's `csrr mhartid` and takes no trap.
+It prints the same line for the `csrr mhartid` of `titan_smp`, which passes.
+
 ## How the fabric is configured
 
 The fabric core is the module `eFPGA`. Each of the eight pads has an input
@@ -475,13 +530,13 @@ out.
 `hw/efpga/mosaic_efpga.sv` contains the fabric core and a hard part that always
 answers. FABulous's `eFPGA_top` and its configuration logic are not used. The
 module has a register port (`reg_req_t`), one OBI slave port for the user
-design, the eight pads, and the worker slot of the TDU. Its parameters are the
+design, the eight pads, the worker slot of the TDU and the design's interrupt. Its parameters are the
 geometry of the preset, two timeouts and the rate of the fabric's clock.
 
 | Offset | Register | Access | Contents |
 |---|---|---|---|
 | `0x0` | `BITSTREAM` | write | the next word of a stream: a `<design>.hex` of the generator, or the `<design>.unload.hex` of the design in the latches |
-| `0x4` | `STATUS` | read | `[0]` busy, `[1]` configured, `[2]` error, `[10:8]` its cause |
+| `0x4` | `STATUS` | read | `[0]` busy, `[1]` configured, `[2]` error, `[6]` irq: the design's interrupt as the PLIC gets it, `[10:8]` the cause of the error |
 | | | write 1 to clear | `[3]` timeout: the user design did not answer; `[4]` blocked: an access while isolated; `[5]` cut: a task ended without `task_done` since the flag was cleared |
 | `0x8` | `CONTROL` | read, write | `[0]` isolate and `[1]` user reset, both 1 after reset |
 | | | write | `[2]` clear: forget the configuration and start again |
@@ -573,8 +628,8 @@ counts as none.
 `isolate` is clear. Otherwise its clock is stopped, but for the one pulse of a
 clear or of an unload; every input is 0, the user reset among them, which is
 active low; and
-every output is ignored, so the pads are released. While the fabric is
-connected, a pad its design does not bind is not released
+every output is ignored, so the pads are released and the interrupt is 0.
+While the fabric is connected, a pad its design does not bind is not released
 ([Limits](#limits)).
 
 **The user window.** MOSAIC's OBI response has no error signal, and a slave
@@ -600,6 +655,7 @@ outputs:
 | `task_id` | 16 | inputs `[15:8]` of rows 2 and 3 |
 | `task_result` | 32 | outputs `[15:8]` of rows 0 to 3 |
 | `task_done` | 1 | output `FAB2RAM_C[1]` of row 0 |
+| `irq` | 1 | output `FAB2RAM_C[2]` of row 0 |
 
 `valid` stays high, with the address and the data stable, until `ack` is seen
 high. `ack` must then fall before the next request starts; a request that
@@ -786,10 +842,10 @@ preset's fabric and builds `tb_efpga_diff.sv`, which drives the design's RTL
 and the fabric core configured with it with the same random inputs on every
 port of the shell. Every output the design has must be equal at the end of
 every cycle. The bench binds the fabric's edges as the wrapper does
-(`ctl`, `wdata`, `rdata` and `task_result` on the east rows, `ack` and
-`task_done` on `FAB2RAM_C`, the pads on the west), and compares the outputs
-a design lacks as the shell holds them: `ack` and `task_done` at 0, every pad
-beyond `io_oeb` released. One build holds every design of the run as a
+(`ctl`, `wdata`, `rdata` and `task_result` on the east rows, `ack`,
+`task_done` and `irq` on `FAB2RAM_C`, the pads on the west), and compares the
+outputs a design lacks as the shell holds them: `ack`, `task_done` and `irq` at
+0, every pad beyond `io_oeb` released. One build holds every design of the run as a
 reference (`diff_designs.vh`, from the ports `efpga_gen.py` read), and
 `+design=<n>` picks the one compared.
 
@@ -820,7 +876,10 @@ time; `alu_regs.v`, two 8-bit operands, their sum and `A < B`, for the carry
 chain; and `task_fsm.v`, tasks of `task_id[2:0] + 1` cycles that sum their ids.
 `alu_regs` first had a difference, `A == B` and a readback of both operands
 too, and did not fit: 81, then 66 of the 64 logic cells of `small`. On
-2026-11-28, sweep step `efpga_diff` passed in 575 s, 48 runs:
+2026-11-28, sweep step `efpga_diff` passed in 575 s, 48 runs. Since 2026-11-30
+`irq_job.v`, the interrupt's example, is the seventh, and the bench compares
+`irq` too: the step passed in 467 s, 56 runs, 28 of them controls, with the
+counts below, one more compared bit per design.
 
 | Design | Output bits compared | Changed (seed 1) |
 |---|---|---|
@@ -830,6 +889,7 @@ too, and did not fit: 81, then 66 of the 64 logic cells of `small`. On
 | `pad_dir` | 50 | 25 |
 | `alu_regs` | 42 | 10 |
 | `task_fsm` | 42 | 28 (27 in Verilator) |
+| `irq_job` (2026-11-30) | 43 | 13 (14 in Verilator) |
 
 The same day, `medium` passed the same 48 runs in 82 minutes. Every design
 changed as many bits as on `small`, of 8 more compared, for the 8 more pads.
@@ -882,7 +942,8 @@ its expected result. A Yosys other than the pinned one is refused: an
 
 On 2026-11-28 the six examples were proved, and their six controls each gave
 a counterexample in cycle 4, in 9 minutes at 0.68 GB (sweep step
-`efpga_equiv`). ABC takes under 0.1 s a proof. The rest is Yosys's replay of
+`efpga_equiv`). On 2026-11-30, with `irq` compared and `irq_job` the seventh,
+the seven were proved and their seven controls failed in 587 s. ABC takes under 0.1 s a proof. The rest is Yosys's replay of
 the load, about 35 s a stream. For `shell_regs`, `dprove`'s correspondence
 of the flip-flops reduces the miter's 68 to 8, and `pdr`'s invariant has 64
 clauses. On `medium` (`--preset medium`), `shell_regs` and `task_fsm` were
@@ -927,8 +988,8 @@ more and all 6,696 latches are read back, against what its
 | Run | What it shows |
 |---|---|
 | `silent` | Out of reset the loader has cleared the fabric once, nothing is configured, the fabric is cut off whatever `CONTROL` says, and a request is answered in one cycle with `blocked`. A flag is cleared by a 1 in its own bit and not by a 1 in any other bit of `STATUS` (a `clear` or a reset drops both), and stays set when it is set in the cycle of that write. A write of fewer than four bytes and a write to `TAG` change nothing, and `TAG` reads 0. `counter8_en`, which never acknowledges, is blocked while it is isolated; connected, a read and a write are answered with `timeout` 257 cycles after the grant, where a blocked request is answered one cycle after it. The counter drives the pads for 300 cycles and matches its RTL, every pad input reaches the fabric, and every pad passes on a value forced at the fabric's outputs. A request cut off in the last cycle of the timeout ends by `timeout`, one cut off a cycle earlier by the cut-off, `blocked`. `isolate`, set while a request is open, puts every line to the design at 0, an acknowledge is no longer heard, and the request ends at once, `blocked`; connected again, the design does not see it. `TAG` names the counter, and its unload removes it after it has run: one clock pulse after the last frame, one clear, then `STATUS`, `CONTROL` and `TAG` as after `clear` |
-| `task` | `task_count`, a design with the task ports alone, as a worker of a model of the TDU that holds one descriptor at the head of its queue. Without a design a task is taken and cut at once. Loaded and connected, two tasks end with the result the design computes, each on the east edge until its end and named in `TASK`, the slot asleep after each with `task_valid` low. A wake with an empty queue puts the slot back to sleep with `TASK` unchanged. A pop held back keeps the slot awake, and a park then puts it to sleep with nothing taken. A `task_done` still high when a task is taken keeps `task_valid` low until it falls, and the task then runs. A task the design never ends runs for 50 cycles and is parked: `cut`, `0xFAB0_0BAD`, `task_valid` low, the flag cleared by a 1 in its own bit only. A task in the cycle its pop is granted, parked: taken and cut, never on the edge. A `task_done` still high when a task is taken (forced at the slot) keeps `task_valid` low; parked then, the task is cut without reaching the design; given again, it runs once the done falls. A task cut off by `isolate` while it runs, and one given while isolated, are cut; the second never reaches the fabric, and a wake with an empty queue while isolated sets no `cut`. A pop granted in the first cycle after the fabric is connected, with `task_done` forced high at the fabric's output, keeps `task_valid` low until it falls. Connected again without the user reset the design's count goes on. Its unload removes it, and a task is cut again. Throughout, `task_id` on the east edge is that of the task given whenever `task_valid` is high |
-| `regs` | Every bit of a frame's check word is compared, and the frame is written only when it matches; every bit of the CRC word is compared; a word one bit away from the sync word starts no frame, so the loader keeps waiting for the sync word and does not look at a header for a missing column after it; and each of the 28 columns the fabric does not have is refused. A `clear` and a reset while the strobes of a frame are high, and a `clear` in the middle of a frame, leave the loader idle and `FrameData` still while the strobes fall; a word written while the loader clears waits and is taken. The loader refuses a stream with a flipped bit (cause 3), one without the frame of the last strobe line and one without that of the first (2), one for the first column the fabric does not have (1), three that are cut short: after the sync word, in a frame and before the CRC word, and a word that is not the sync word, alone (4). The flipped bit is refused at the check word of its frame, which never reaches the latches. `isolate` is clear all the while: each time the loader clears the fabric once, with one clock pulse after the strobes fell, the fabric stays cut off, and a word written afterwards starts nothing. The watchdog fires exactly `LOAD_TIMEOUT` cycles after the last word of a stream cut short, only a word of the stream restarts it, and an idle loader has none. `bus_regs`, configured and never connected, is cleared, leaves no tag behind, is loaded again, kept through a reset, and unloaded. A design whose tag is 0 (with the check of 0), one whose check does not match its tag, and `bus_regs` with any one of the 32 latches of its check wrong are refused (5); a stream with its tag and a wrong check, whole but for its end word and CRC, and a stream cut before its last pass, are cleared by a reset. Then `bus_regs` is loaded once more with `isolate` clear by a writer whose word after a pause comes as late as the watchdog allows: nothing reaches the fabric before the CRC has matched. Then, with `bus_regs`: the reset value of a register, a walking one and a walking zero through all 32 data lines, every line of the east edge checked during every request, the lines of the address and of the byte enables one at a time, the answer to a write, which carries the value the design shows as it acknowledges, the second register and the address line, an acknowledge in the cycle the fabric is cut off (the answer, with no flag), an acknowledge left high while the fabric was cut off (not taken for the answer to the first request after it is connected), an acknowledge that never falls, a request cut off while it waits for such an acknowledge, by a pulse of `isolate` one cycle long, one that falls in the last cycle of the timeout and one after 100 cycles, one that rises in the last cycle, a word written after configuration, the user reset, and `isolate` at the end. Then `bus_regs`, which has run, is kept through a reset: no clear, `STATUS` 0, `TAG` naming it, a request blocked. A load stream, the unload of the counter, and the tag word with each of its 32 bits flipped are refused at their second word (cause 5), with no frame written. Its own unload is refused when it is cut short after the sync word, after the tag word, before a check word and in a frame (4), with a frame for a column that is not there (1), with a wrong CRC (3), without its last frame (2), and with a flipped bit in its 41st frame (3), at that frame's check word and after its first 40 frames: each time the design stays, cut off, with its tag, and nothing clears it. Its whole unload then removes it, with exactly two clock pulses; a stray word written right after is given up by the watchdog and cleared. The counter is loaded in its place, answers by `timeout`, and counts to exactly 50 on the pads; a request open when its unload's sync word comes is answered at once, and the unload drops the `blocked` it leaves and the `timeout` of the request before; right after that unload, a load without a frame is refused for its coverage. `bus_regs` comes back, reads 0 before its user reset and its reset value after it, and takes a new value. Throughout every run, no frame goes into a connected fabric |
+| `task` | `task_count`, a design with the task ports alone, as a worker of a model of the TDU that holds one descriptor at the head of its queue. Without a design a task is taken and cut at once. Loaded and connected, two tasks end with the result the design computes, each on the east edge until its end and named in `TASK`, the slot asleep after each with `task_valid` low. A wake with an empty queue puts the slot back to sleep with `TASK` unchanged. A pop held back keeps the slot awake, and a park then puts it to sleep with nothing taken. A `task_done` still high when a task is taken keeps `task_valid` low until it falls, and the task then runs. A task the design never ends runs for 50 cycles and is parked: `cut`, `0xFAB0_0BAD`, `task_valid` low, the flag cleared by a 1 in its own bit only. A task in the cycle its pop is granted, parked: taken and cut, never on the edge. A `task_done` still high when a task is taken (forced at the slot) keeps `task_valid` low; parked then, the task is cut without reaching the design; given again, it runs once the done falls. A task cut off by `isolate` while it runs, and one given while isolated, are cut; the second never reaches the fabric, and a wake with an empty queue while isolated sets no `cut`. A pop granted in the first cycle after the fabric is connected, with `task_done` forced high at the fabric's output, keeps `task_valid` low until it falls. Connected again without the user reset the design's count goes on. Its unload removes it, and a task is cut again. Throughout, `task_id` on the east edge is that of the task given whenever `task_valid` is high, and the interrupt stays 0: `task_count` has no `irq`, which the shell holds low |
+| `regs` | Every bit of a frame's check word is compared, and the frame is written only when it matches; every bit of the CRC word is compared; a word one bit away from the sync word starts no frame, so the loader keeps waiting for the sync word and does not look at a header for a missing column after it; and each of the 28 columns the fabric does not have is refused. A `clear` and a reset while the strobes of a frame are high, and a `clear` in the middle of a frame, leave the loader idle and `FrameData` still while the strobes fall; a word written while the loader clears waits and is taken. The loader refuses a stream with a flipped bit (cause 3), one without the frame of the last strobe line and one without that of the first (2), one for the first column the fabric does not have (1), three that are cut short: after the sync word, in a frame and before the CRC word, and a word that is not the sync word, alone (4). The flipped bit is refused at the check word of its frame, which never reaches the latches. `isolate` is clear all the while: each time the loader clears the fabric once, with one clock pulse after the strobes fell, the fabric stays cut off, and a word written afterwards starts nothing. The watchdog fires exactly `LOAD_TIMEOUT` cycles after the last word of a stream cut short, only a word of the stream restarts it, and an idle loader has none. `bus_regs`, configured and never connected, is cleared, leaves no tag behind, is loaded again, kept through a reset, and unloaded. A design whose tag is 0 (with the check of 0), one whose check does not match its tag, and `bus_regs` with any one of the 32 latches of its check wrong are refused (5); a stream with its tag and a wrong check, whole but for its end word and CRC, and a stream cut before its last pass, are cleared by a reset. Then `bus_regs` is loaded once more with `isolate` clear by a writer whose word after a pause comes as late as the watchdog allows: nothing reaches the fabric before the CRC has matched. Then, with `bus_regs`: the reset value of a register, a walking one and a walking zero through all 32 data lines, every line of the east edge checked during every request, the lines of the address and of the byte enables one at a time, the answer to a write, which carries the value the design shows as it acknowledges, the second register and the address line, an acknowledge in the cycle the fabric is cut off (the answer, with no flag), an acknowledge left high while the fabric was cut off (not taken for the answer to the first request after it is connected), an acknowledge that never falls, a request cut off while it waits for such an acknowledge, by a pulse of `isolate` one cycle long, one that falls in the last cycle of the timeout and one after 100 cycles, one that rises in the last cycle, a word written after configuration, the user reset, and `isolate` at the end. Then `bus_regs`, which has run, is kept through a reset: no clear, `STATUS` 0, `TAG` naming it, a request blocked. A load stream, the unload of the counter, and the tag word with each of its 32 bits flipped are refused at their second word (cause 5), with no frame written. Its own unload is refused when it is cut short after the sync word, after the tag word, before a check word and in a frame (4), with a frame for a column that is not there (1), with a wrong CRC (3), without its last frame (2), and with a flipped bit in its 41st frame (3), at that frame's check word and after its first 40 frames: each time the design stays, cut off, with its tag, and nothing clears it. Its whole unload then removes it, with exactly two clock pulses; a stray word written right after is given up by the watchdog and cleared. The counter is loaded in its place, answers by `timeout`, and counts to exactly 50 on the pads; a request open when its unload's sync word comes is answered at once, and the unload drops the `blocked` it leaves and the `timeout` of the request before; right after that unload, a load without a frame is refused for its coverage. `bus_regs` comes back, reads 0 before its user reset and its reset value after it, and takes a new value. Throughout every run, no frame goes into a connected fabric, and the interrupt is 0 in every cycle after one in which the fabric was not connected |
 
 A control puts a stream in the wrong role, makes the bench send a whole
 stream where it would cut one short, or forces a fault into the wrapper, and
@@ -1022,13 +1083,14 @@ loops, which oscillate. No simulator of the netlist settles on that
 around the wrapper with a stand-in for the fabric, generated from its port list:
 its outputs toggle at random every nanosecond, and its configuration outputs hold
 random values until a clear. In each simulator, four seeds must pass: from before
-the reset ends the pads and every input of the fabric stay at 0, the loader
+the reset ends the pads, every input of the fabric and the interrupt stay at 0, the loader
 clears it once with one clock pulse, `STATUS` and `TAG` read 0, a request is
 answered `0xFAB0_0BAD` with `blocked`, `CONTROL` alone connects nothing, and a
 task ends cut. A fifth run has latches that name a design by chance, once in
 about 2^32: the design is kept, no clear, `TAG` naming it, and it stays cut off
-until firmware removes it. Two controls must fail by name: `fab_en` forced high,
-and strobes that never rise. This shows what the wrapper does whatever the fabric
+until firmware removes it. Three controls must fail by name: `fab_en` forced high,
+strobes that never rise, and `irq_o` forced to follow the fabric's output
+(`irq_while_cut_off`; 16 runs in 47 s on 2026-11-30). This shows what the wrapper does whatever the fabric
 does; it does not measure the current the oscillation draws until the clear.
 
 ### In a generated SoC
@@ -1923,6 +1985,8 @@ Every part of the step has passed, but not yet in one uninterrupted run.
 | Yosys with `slang`, OpenSTA | 0.62, 2.7.0 | `nix develop .#physical`, for the [synthesis](#synthesis) only |
 | LibreLane | 3.0.11 | `nix develop .#fabric`, for the [hardening](#hardening-for-gf180mcu) only |
 
+`./mosaic doctor --efpga` checks the four, as `efpga_gen.py` does before every
+run ([reproducing.md](reproducing.md#checking-a-machine)).
 [reproducing.md](reproducing.md) describes the shell.
 
 ## Limits
@@ -1998,12 +2062,23 @@ Every part of the step has passed, but not yet in one uninterrupted run.
   only once firmware gives it to the fabric (`mosaic_efpga_pads`), and the
   shell holds every pad of a design without `io_oeb` released. A design with
   its own top_wrapper must still bind every pad it may be given and hold the
-  enable of those it does not use, as `counter8_en` does.
+  enable of those it does not use, as `counter8_en` does. The same goes for
+  `irq`: the shell holds it low for a design without it, and a top_wrapper
+  must hold `FAB2RAM_C[2]` low itself. Left unbound, it carries whatever the
+  default route carries: with `bus_regs` it read 1, STATUS read 0x42 where
+  `efpga_wrapper` and `efpga_soc` expect 0x002, and both failed until
+  `bus_regs_wrapper.v` held it (2026-11-30). A held output is a constant
+  driver, and it moves the placement: holding `FAB2RAM_C[2]` alone put
+  `bus_regs` on the first strobe line, which `run_wrapper.sh` needs empty, so
+  the wrapper holds `FAB2RAM_C[1]` and `[2]`, as the shell does.
 - **What the wrapper is not.** It has one OBI slave port, a slave of the
-  system crossbar like the SoC's other slaves. It cannot master the bus and
-  raises no interrupt. It has been laid out only with the fabric of `small`,
-  alone, in the two-SERV SoC, and in that SoC's chip with its pad ring
-  ([the chip](#the-chip-with-its-pad-ring)).
+  system crossbar like the SoC's other slaves. It cannot master the bus. Its
+  interrupt goes to the PLIC only: the 16 fast interrupts of the cores are all
+  taken, and it wakes no worker through the TDU. It has been laid out only with
+  the fabric of `small`, alone, in the two-SERV SoC, and in that SoC's chip with
+  its pad ring ([the chip](#the-chip-with-its-pad-ring)), each before the
+  interrupt existed: their wrapper has no `irq_o`, and a layout with it has not
+  been made.
 - **What the block leaves open.** The clock tree still does not know the macro: 17
   of its 224 nets are over 1 mm, the longest 3.46 mm, and 10 of the 26 nets that
   cross the macro on Metal5 are clock nets. The hold margin protects against that,

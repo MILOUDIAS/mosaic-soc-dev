@@ -9,6 +9,7 @@ this machine's Verilator is the 5.047-devel build that miscompiles cv32e40x in
 multi-core builds.
 """
 
+import json
 import re
 import subprocess
 from pathlib import Path
@@ -18,7 +19,7 @@ import pytest
 from harness.core import REPO_ROOT
 from harness.skills.flow_runner import FLOWS, HOST_FLOWS, sim_shell_command
 from harness.toolchain import (
-    LOCK_PATHS, PINS, doctor, lock_revs, riscv_env, runtime,
+    LOCK_PATHS, PINS, doctor, efpga_tools, lock_revs, riscv_env, runtime,
 )
 
 ROOT_LOCK = REPO_ROOT / "flake.lock"
@@ -187,6 +188,36 @@ def test_doctor_warns_about_an_ambient_pdk_root(tmp_path):
     warnings = " ".join(result.details["warnings"])
     assert "PDK_ROOT=/elsewhere/IHP-Open-PDK" in warnings
     assert "PDK=ihp-sg13g2" in warnings
+
+
+def test_doctor_efpga_checks_the_tools_through_efpga_gen(tmp_path):
+    """--efpga asks util/mosaic_gen/efpga_gen.py, in the efpga shell when FABulous
+    is not on PATH, and never runs FABulous itself (AGENTS.md, rule 10)."""
+    calls = []
+
+    def run(argv, **kwargs):
+        calls.append((argv, kwargs["env"]))
+        tools = {"FABulous": {"version": "FABulous CLI 2.2.0", "path": "/n/FABulous"},
+                 "yosys": {"version": "Yosys 0.62 (git sha1)", "path": "/n/yosys"}}
+        return subprocess.CompletedProcess(argv, 0, stdout="noise\n" + json.dumps(tools),
+                                           stderr="")
+
+    environ = {"PATH": "", "PDK_ROOT": "/elsewhere", "PDK": "ihp-sg13g2"}
+    rows = efpga_tools(environ, REPO_ROOT, run)
+    argv, env = calls[0]
+    assert argv[:2] == ["nix", "develop"] and argv[-1] == "--check-tools"
+    assert "FABulous" not in argv and "PDK_ROOT" not in env and "PDK" not in env
+    assert [(r["name"], r["ok"], r["found"]) for r in rows] == [
+        ("FABulous", True, "FABulous CLI 2.2.0"), ("yosys", True, "Yosys 0.62 (git sha1)")]
+
+    def refused(argv, **kwargs):
+        return subprocess.CompletedProcess(argv, 1, stdout="", stderr="ERROR: yosys: need 0.62")
+
+    result = doctor({"PATH": ""}, home=tmp_path, version=_versions({}), efpga=True, run=refused)
+    assert any(e.startswith("efpga-tools: found ERROR: yosys: need 0.62") and
+               "nix develop .#efpga" in e for e in result.errors)
+    assert not any(r["name"] == "efpga-tools"
+                   for r in doctor({"PATH": ""}, home=tmp_path, version=_versions({})).details["tools"])
 
 
 def test_the_container_runtime_is_labelled():

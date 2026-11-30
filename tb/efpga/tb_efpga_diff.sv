@@ -10,7 +10,7 @@
 // The fabric's edges are bound as hw/efpga/mosaic_efpga.sv binds them (with
 // CLKDIV 0): wdata and ctl = {task_id, task_valid, addr, be, rst_n, we, valid}
 // on RAM2FAB_D_I of the east rows 0 to 3, rdata and task_result on
-// FAB2RAM_D_O, ack and task_done on FAB2RAM_C_O[1:0], the pads on the west
+// FAB2RAM_D_O, ack, task_done and irq on FAB2RAM_C_O[2:0], the pads on the west
 // edge. Every design of the run is instantiated (diff_designs.vh, written by
 // tb/efpga/diff_designs.py); +design=<n> picks the one compared.
 //
@@ -79,14 +79,15 @@ module tb_efpga_diff;
     `include "diff_designs.vh"
 
     int sel = 0, seed, s, cycles, start, hold, mismatches, bad, toggled;
-    localparam int OUTS = 1 + 1 + 32 + 32 + 2 * PADS;
-    wire [OUTS-1:0] got = {FAB2RAM_C_O[0], FAB2RAM_C_O[1], f_rdata, f_result, I_top, T_top};
+    localparam int OUTS = 3 + 32 + 32 + 2 * PADS;
+    wire [OUTS-1:0] got = {FAB2RAM_C_O[0], FAB2RAM_C_O[1], FAB2RAM_C_O[2], f_rdata, f_result,
+                           I_top, T_top};
     // The pad cell inverts the output enable.
-    wire [OUTS-1:0] want = {g_ack[sel], g_done[sel], g_rdata[32*sel+:32], g_result[32*sel+:32],
-                            g_out[PADS*sel+:PADS], ~g_oeb[PADS*sel+:PADS]};
-    // ack, task_done and every pad's enable always: the shell holds those a
-    // design lacks (0, 0, released).
-    wire [OUTS-1:0] mask = {2'b11, {32{HAS_RDATA[sel]}}, {32{HAS_RESULT[sel]}},
+    wire [OUTS-1:0] want = {g_ack[sel], g_done[sel], g_irq[sel], g_rdata[32*sel+:32],
+                            g_result[32*sel+:32], g_out[PADS*sel+:PADS], ~g_oeb[PADS*sel+:PADS]};
+    // ack, task_done, irq and every pad's enable always: the shell holds those
+    // a design lacks (0, 0, 0, released).
+    wire [OUTS-1:0] mask = {3'b111, {32{HAS_RDATA[sel]}}, {32{HAS_RESULT[sel]}},
                             OUT_MASK[PADS*sel+:PADS], {PADS{1'b1}}};
     logic [OUTS-1:0] last, changed;
 
@@ -147,7 +148,7 @@ module tb_efpga_diff;
                     end
                 end
                 if (bad != 0 && mismatches++ < 5)
-                    $display("mismatch cycle %0d: {ack,done,rdata,result,out,oe} fabric %h reference %h compared %h",
+                    $display("mismatch cycle %0d: {ack,done,irq,rdata,result,out,oe} fabric %h reference %h compared %h",
                              k, got, want, mask);
                 last = want;
             end

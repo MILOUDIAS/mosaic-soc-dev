@@ -79,7 +79,7 @@ module tb_mosaic_efpga;
     // takes. A pop is granted at once, unless the bench holds the grant
     // back, as a read of TASK_POP in the same cycle would.
     logic task_wake = 1'b0, task_park = 1'b0, hold_grant = 1'b0;
-    wire task_sleep, task_pop, task_gnt;
+    wire task_sleep, task_pop, task_gnt, irq;
     wire [31:0] task_data;
     logic [31:0] head = '0;
     int pops = 0, head_pops = 0;  // the head stands until the grant after head_pops
@@ -113,6 +113,7 @@ module tb_mosaic_efpga;
         .task_pop_o(task_pop),
         .task_pop_gnt_i(task_gnt),
         .task_pop_data_i(task_data),
+        .irq_o(irq),
         .pad_in_i(pad_in),
         .pad_out_o(pad_out),
         .pad_oe_o(pad_oe)
@@ -165,6 +166,15 @@ module tb_mosaic_efpga;
     // No frame goes into a fabric that is connected.
     always @(negedge clk)
         if (|dut.FrameSelect && !(&dut.FrameSelect) && dut.fab_en) fail("strobe_while_connected");
+
+    // The interrupt is 0 unless the fabric was connected at the edge before.
+    // task_count has no irq and the shell holds it low: in step T it is never 1.
+    logic irq_en = 1'b0, irq_seen = 1'b0;
+    always @(posedge clk) irq_en <= dut.fab_en;
+    always @(negedge clk) begin
+        if (irq !== 1'b0 && !irq_en) fail("irq_while_cut_off");
+        if (irq === 1'b1) irq_seen <= 1'b1;
+    end
 
     // A reset that does not see the tag the latches hold, or its check. Not
     // forced from the initial block: it has to follow every reset.
@@ -794,6 +804,7 @@ module tb_mosaic_efpga;
         unload("task_unload");
         give(32'h0042_1800);
         expect_cut(32'h0042_1800, IDLE, "task_after_the_unload");
+        if (irq_seen) fail("irq_without_an_irq_port");
         $display("TB PASS design=task words=%0d fault=%0s", words, fault);
         $finish;
         end

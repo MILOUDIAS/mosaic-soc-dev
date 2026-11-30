@@ -84,6 +84,7 @@
             spi2_intr_event:         49
             i2s_intr_event:          50
             w25q128jw_controller_intr_event:        51
+            efpga_intr:              52 // hw/efpga/mosaic_efpga.sv, 0 without soc.efpga
         }
     }
 }

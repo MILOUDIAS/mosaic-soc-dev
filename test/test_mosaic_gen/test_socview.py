@@ -35,16 +35,23 @@ ALLCORES = REPO / "configs/mosaic_all_cores.yaml"
 
 
 def _bundles_matching_their_config():
-    """Bundles whose recorded config is byte-identical to the file today."""
+    """Bundles whose recorded configs (the SoC's, its base hjson, the pads) are
+    byte-identical to the files today, newest first. The generator's source
+    closure is not compared: any edit moves it, and the tests would skip."""
     out = []
-    for man in sorted((REPO / "build/mosaic").glob("*/manifest.json")):
+    for man in (REPO / "build/mosaic").glob("*/manifest.json"):
         m = json.loads(man.read_text())
-        rec = m["inputs"]["mosaic_config"]
-        cfg = Path(rec["path"])
-        cfg = cfg if cfg.is_absolute() else REPO / cfg
-        if cfg.is_file() and hashlib.sha256(cfg.read_bytes()).hexdigest() == rec["sha256"]:
-            out.append((man.parent, cfg))
-    return out
+        current = True
+        for label, rec in m["inputs"].items():
+            if label == "generator_sources":
+                continue
+            path = Path(rec["path"])
+            path = path if path.is_absolute() else REPO / path
+            current &= path.is_file() and hashlib.sha256(path.read_bytes()).hexdigest() == rec["sha256"]
+        if current:
+            cfg = Path(m["inputs"]["mosaic_config"]["path"])
+            out.append((m["created_utc"], man.parent, cfg if cfg.is_absolute() else REPO / cfg))
+    return [(bundle, cfg) for _, bundle, cfg in sorted(out, reverse=True)]
 
 
 BUNDLES = _bundles_matching_their_config()

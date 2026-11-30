@@ -35,7 +35,7 @@ if ! command -v FABulous >/dev/null; then
   exec env -u PDK_ROOT -u PDK nix develop "$REPO#efpga" --option warn-dirty false \
     --command bash "$0" "$@"
 fi
-[ $# -gt 0 ] || set -- "$HERE"/{shell_regs,task_count,long_chain,pad_dir,alu_regs,task_fsm}.v
+[ $# -gt 0 ] || set -- "$HERE"/{shell_regs,task_count,long_chain,pad_dir,alu_regs,task_fsm,irq_job}.v
 DESIGNS=()
 for design; do DESIGNS+=("$(realpath -e "$design")"); done  # before the cd below
 

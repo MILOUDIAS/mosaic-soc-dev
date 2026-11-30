@@ -67,13 +67,14 @@ module equiv_top (
 
     `include "diff_designs.vh"
 
-    localparam int OUTS = 1 + 1 + 32 + 32 + 2 * PADS;
-    wire [OUTS-1:0] got = {FAB2RAM_C_O[0], FAB2RAM_C_O[1], f_rdata, f_result, I_top, T_top};
+    localparam int OUTS = 3 + 32 + 32 + 2 * PADS;
+    wire [OUTS-1:0] got = {FAB2RAM_C_O[0], FAB2RAM_C_O[1], FAB2RAM_C_O[2], f_rdata, f_result,
+                           I_top, T_top};
     // The pad cell inverts the output enable.
-    wire [OUTS-1:0] want = {g_ack[0], g_done[0], g_rdata[31:0], g_result[31:0], g_out[PADS-1:0],
-                            ~g_oeb[PADS-1:0]};
-    // As the bench compares: ack, task_done and every pad's enable always.
-    wire [OUTS-1:0] mask = {2'b11, {32{HAS_RDATA[0]}}, {32{HAS_RESULT[0]}}, OUT_MASK[PADS-1:0],
+    wire [OUTS-1:0] want = {g_ack[0], g_done[0], g_irq[0], g_rdata[31:0], g_result[31:0],
+                            g_out[PADS-1:0], ~g_oeb[PADS-1:0]};
+    // As the bench compares: ack, task_done, irq and every pad's enable always.
+    wire [OUTS-1:0] mask = {3'b111, {32{HAS_RDATA[0]}}, {32{HAS_RESULT[0]}}, OUT_MASK[PADS-1:0],
                             {PADS{1'b1}}};
     assign bad = (!HAS_RST[0] || cyc == 3'd4) && |((got ^ want) & mask);
 endmodule

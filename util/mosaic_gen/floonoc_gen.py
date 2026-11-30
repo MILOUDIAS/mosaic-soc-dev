@@ -17,6 +17,7 @@ mosaic topo-viz skill renders from the same dict.
 """
 
 import logging
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -200,7 +201,13 @@ def generate(
     floogen = _find_floogen(repo_root)
     cmd = [floogen, "rtl", "-c", str(cfg_file), "-o", str(outdir), "--no-format"]
     logging.info("[MOSAIC] running floogen: %s", " ".join(cmd))
-    result = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    # numpy's wheel loads libstdc++ and libz, which a venv on nix's Python does
+    # not find; the sim shell names them, for floogen alone.
+    env = dict(os.environ)
+    libs = env.get("MOSAIC_FLOOGEN_LIBS")
+    if libs:
+        env["LD_LIBRARY_PATH"] = ":".join(filter(None, [libs, env.get("LD_LIBRARY_PATH")]))
+    result = subprocess.run(cmd, capture_output=True, text=True, check=False, env=env)
     if result.returncode != 0:
         raise RuntimeError(
             f"floogen failed (exit {result.returncode}):\n"

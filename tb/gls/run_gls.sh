@@ -52,6 +52,13 @@ PDK="$REPO/flow/librelane/gf180mcu/gf180mcuD/libs.ref/gf180mcu_fd_sc_mcu7t5v0/ve
 # simulated" -- not a decision, just a path that could only ever resolve for
 # one design. All three delivery wrappers carry an IDENTICAL 11-port list, so
 # the testbench needs no other change; the module name is passed as GLS_DUT.
+# A clone holds only final/metrics.json of Block A's run; its netlist stayed in
+# the checkout that hardened it. Exit 77 is the sweep's SKIP, never a pass. A run
+# named with GLS_RUN or GLS_NETLIST must be there.
+if [ -z "${GLS_RUN:-}${GLS_NETLIST:-}" ] && ! ls "$RUN"/final/pnl/*.pnl.v >/dev/null 2>&1; then
+  echo "SKIP: no netlist in $RUN/final/pnl; set GLS_RUN to a hardened run" >&2
+  exit 77
+fi
 DESIGN="${GLS_DESIGN:-$(python3 -c "
 import json,sys
 try:

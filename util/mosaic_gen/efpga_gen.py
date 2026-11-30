@@ -561,14 +561,15 @@ def tag_lines(tag, features):
 # byte enables; io_* are the pads, io_oeb low driving one, as many as the
 # design binds of the preset's two per row (width None); task_* are the
 # fabric's slot of the TDU: task_id of a task, under task_valid until
-# task_done, with task_result.
+# task_done, with task_result; irq is the design's interrupt, a level, for
+# the PLIC.
 SHELL = {
     "clk": ("input", 1), "rst_n": ("input", 1), "valid": ("input", 1), "we": ("input", 1),
     "be": ("input", 4), "addr": ("input", 8), "wdata": ("input", 32),
     "ack": ("output", 1), "rdata": ("output", 32),
     "io_in": ("input", None), "io_out": ("output", None), "io_oeb": ("output", None),
     "task_valid": ("input", 1), "task_id": ("input", 16),
-    "task_done": ("output", 1), "task_result": ("output", 32),
+    "task_done": ("output", 1), "task_result": ("output", 32), "irq": ("output", 1),
 }
 CTL = (["valid", "we", "rst_n"] + [f"be[{k}]" for k in range(4)] + [f"addr[{k}]" for k in range(8)]
        + ["task_valid"] + [f"task_id[{k}]" for k in range(16)])
@@ -579,13 +580,14 @@ def _shell_pins(geometry):
     drives the edges: row g of the east edge is the RAM_IO tile at
     Y<rows - g>, whose input n of 16 is RAM2FAB_D<n // 4>.O<n % 4> (wdata[8g +:
     8], then ctl[8g +: 8], ctl = CTL) and output n FAB2RAM_D<n // 4>.I<n % 4>
-    (rdata[8g +: 8], then task_result[8g +: 8]); ack and task_done are
-    FAB2RAM_C.I0 and I1 of row 0. Pad k is the W_IO BEL B (k even) or A of the
+    (rdata[8g +: 8], then task_result[8g +: 8]); ack, task_done and irq are
+    FAB2RAM_C.I0, I1 and I2 of row 0. Pad k is the W_IO BEL B (k even) or A of the
     tile at Y<rows - k // 2>."""
     east, rows = f"X{geometry['cols'] - 1}Y", geometry["rows"]
     out = "OutPass4_frame_config_mux"
     pins = {"clk": ("", "Global_Clock", "CLK"), "ack": (f"{east}{rows}.FAB2RAM_C", out, "I0"),
-            "task_done": (f"{east}{rows}.FAB2RAM_C", out, "I1")}
+            "task_done": (f"{east}{rows}.FAB2RAM_C", out, "I1"),
+            "irq": (f"{east}{rows}.FAB2RAM_C", out, "I2")}
     for bit in range(32):
         row, n = divmod(bit, 8)
         pins[f"wdata[{bit}]"] = (f"{east}{rows - row}.RAM2FAB_D{n // 4}",
@@ -608,7 +610,7 @@ def shell_wrapper(module, ports, geometry):
     """The top_wrapper that binds ``module``, whose ``ports`` are {name:
     (direction, width)}, to the edges of the fabric through the shell. Without
     ack, the shell holds it low (the wrapper's timeout answers), and task_done
-    too (no task ends; the TDU parks it); without io_oeb, it holds every pad
+    too (no task ends; the TDU parks it), and irq; without io_oeb, it holds every pad
     released, and every pad beyond its width: an unbound output of the fabric
     would follow whatever its default route carries."""
     pads = 2 * geometry["rows"]
@@ -626,7 +628,7 @@ def shell_wrapper(module, ports, geometry):
             signal = f"{name}[{bit}]" if width > 1 else name
             bel, cell, pin = pins[f"{name}[{bit}]" if signal not in pins else signal]
             cells.setdefault((bel, cell), []).append(f".{pin}({signal})")
-    held = [(name, "1'b0") for name in ("ack", "task_done") if name not in ports]
+    held = [(name, "1'b0") for name in ("ack", "task_done", "irq") if name not in ports]
     held += [(f"io_oeb[{pad}]", "1'b1") for pad in range(ports.get("io_oeb", (0, 0))[1], pads)]
     for signal, value in held:
         bel, cell, pin = pins[signal]
@@ -866,7 +868,11 @@ def main():
     fabric.add_argument("--preset", help="configs/efpga/<name>.csv: generate its fabric")
     fabric.add_argument("--fabric", help="the directory of a fabric this script generated "
                         "(a SoC's: <bundle>/generated/efpga): compile the designs for it")
-    parser.add_argument("--out", required=True, help="output directory (deleted first)")
+    fabric.add_argument("--check-tools", action="store_true",
+                        help="check the pinned tools as a run would, print them as JSON "
+                        "(./mosaic doctor --efpga)")
+    parser.add_argument("--out", help="output directory (deleted first); required but with "
+                        "--check-tools")
     parser.add_argument("--design", action="append", default=[],
                         help="user design (Verilog) to compile to a bitstream; repeatable")
     parser.add_argument("--wrapper", action="append", default=[],
@@ -881,6 +887,16 @@ def main():
                         help="user design bound by the shell (docs/efpga.md): a module named "
                         "after its file, whose ports are among SHELL's; repeatable")
     args = parser.parse_args()
+    if args.check_tools:
+        try:
+            with tempfile.TemporaryDirectory() as tmp:  # FABulous gets its own HOME, no PDK
+                print(json.dumps(check_tools(tool_env(os.environ, tmp))))
+        except RuntimeError as err:
+            print(f"ERROR: {err}", file=sys.stderr)
+            return 1
+        return 0
+    if not args.out:
+        parser.error("--out is required")
     if len(args.design) != len(args.wrapper):
         parser.error("--design and --wrapper go together")
     designs = list(zip(args.design, args.wrapper)) + [(shell, None) for shell in args.shell]

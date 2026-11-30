@@ -184,6 +184,31 @@ def test_the_fabric_is_the_tdu_slot_after_the_harts():
     assert ".NUM_HARTS(mosaic_soc_pkg::NUM_HARTS)" in ao and ".hw_pop_req_i   (1'b0)" in ao
 
 
+def test_the_design_interrupt_is_a_source_of_the_plic():
+    """irq_o of the wrapper is the PLIC's source efpga_intr, the same number in
+    every base configuration, and the one firmware is told; without the key the
+    source is tied to 0 and the SoC names no eFPGA."""
+    # testall.hjson, an upstream file, lacks source 51 too: no template renders it.
+    for base in sorted((REPO / "configs").glob("*.hjson")):
+        sources = hjson.loads(base.read_text()).get("interrupts", {}).get("list", {})
+        if "w25q128jw_controller_intr_event" in sources:
+            assert sources.get("efpga_intr") == software_gen.EFPGA_PLIC_SOURCE, base.name
+    kwargs = _kwargs(DEMO)
+    top = _render("hw/mosaic_soc/mosaic_soc.sv.tpl", kwargs)
+    peripherals = _render("hw/mosaic_soc/peripheral_subsystem.sv.tpl", kwargs)
+    instance = re.search(r"mosaic_efpga #\(.*?\) mosaic_efpga_i \((.*?)\);", top, re.S).group(1)
+    assert ".irq_o(efpga_intr)" in instance and ".efpga_intr_i(efpga_intr)" in top
+    assert "assign intr_vector[52] = efpga_intr_i;" in peripherals
+    header = software_gen._memory_map_header(load_mosaic_yaml(DEMO), 0x3000, 0x200)
+    assert "#define MOSAIC_EFPGA_PLIC_SOURCE 52u\n" in header
+    assert "#define MOSAIC_PLIC_PRIO_OFFSET(source) (0x00000010u + 4u * (source))" in header
+    plain = _render("hw/mosaic_soc/peripheral_subsystem.sv.tpl", _kwargs(PLAIN))
+    assert "assign intr_vector[52] = 1'b0;" in plain and "efpga_intr_i" not in plain
+    # Without a PLIC (Block A's SoC) firmware has STATUS[6] alone.
+    block = load_mosaic_yaml(REPO / "configs" / "mosaic_block_efpga.yaml")
+    assert "MOSAIC_EFPGA_PLIC_SOURCE" not in software_gen._memory_map_header(block, 0x3000, 0x200)
+
+
 @pytest.mark.parametrize("harts, refused", [(15, False), (16, True)])
 def test_with_the_tdu_the_fabric_leaves_slots_for_15_harts(harts, refused):
     cfg = _demo()

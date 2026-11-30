@@ -8,8 +8,8 @@
 // fabric: its outputs toggle at random, faster than the clock and unrelated to
 // it, and its configuration outputs hold random values until a clear.
 //
-// Whatever it does, nothing of it may reach the SoC: not the pads, the bus or
-// the worker slot, and the loader must clear it. With +tag_match the random
+// Whatever it does, nothing of it may reach the SoC: not the pads, the bus, the
+// worker slot or the interrupt, and the loader must clear it. With +tag_match the random
 // latches happen to name a design, once in about 2^32: the loader keeps it, as
 // it keeps a design through a reset, cut off until firmware removes it.
 //
@@ -35,7 +35,7 @@ module tb_efpga_powerup;
     obi_pkg::obi_req_t obi_req = '0;
     obi_pkg::obi_resp_t obi_rsp;
     logic task_wake = 1'b0, task_park = 1'b0;
-    wire task_sleep, task_pop;
+    wire task_sleep, task_pop, irq;
     wire [31:0] task_data = 32'h0123_1800;
     wire [2*ROWS-1:0] pad_out, pad_oe;
     logic [2*ROWS-1:0] pad_in = '1;
@@ -62,6 +62,7 @@ module tb_efpga_powerup;
         .task_pop_o(task_pop),
         .task_pop_gnt_i(task_pop),
         .task_pop_data_i(task_data),
+        .irq_o(irq),
         .pad_in_i(pad_in),
         .pad_out_o(pad_out),
         .pad_oe_o(pad_oe)
@@ -80,6 +81,7 @@ module tb_efpga_powerup;
     always @(negedge clk) begin
         if (pad_out !== '0 || pad_oe !== '0) fail("pads_driven_while_cut_off");
         if (dut.RAM2FAB_D_I !== '0 || dut.O_top !== '0) fail("inputs_driven_while_cut_off");
+        if (irq !== 1'b0) fail("irq_while_cut_off");
         if (rst_n && (obi_rsp.rvalid !== 1'b0 && obi_rsp.rvalid !== 1'b1)) fail("bus_response_unknown");
     end
 
@@ -120,6 +122,7 @@ module tb_efpga_powerup;
         tag_match = $test$plusargs("tag_match");
         if (fault == "fab_en_stuck") force dut.fab_en = 1'b1;
         if (fault == "no_clear") force dut.strobe_q = '0;
+        if (fault == "irq_ungated") force dut.irq_o = dut.FAB2RAM_C_O[2];
         if (tag_match) begin
             force dut.tag = A_TAG;
             force dut.A_config_C = 16'(~A_TAG);

@@ -59,7 +59,9 @@ fabric's pads reach their pins through pad_control. The wrapper and the
 before layout. Beside the cores, the fabric is a worker slot of the TDU: a
 push with its `core_hint` wakes it, it takes the descriptor from the TDU's
 queue, hands the task to the design and sleeps again when the design ends it,
-and the TDU parks it when it does not. What follows does not exist.
+and the TDU parks it when it does not. A design's interrupt reaches the harts
+through the PLIC, and wakes TITAN from `wfi` at the end of a job. What follows
+does not exist.
 
 - **Silicon.** By FABulous's tile flow, on MOSAIC's own tiles, with Yosys's
   loop check left out of the fabric as Greyhound does (decided 2026-10-29; the

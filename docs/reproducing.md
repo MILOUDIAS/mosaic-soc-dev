@@ -76,8 +76,8 @@ The eFPGA runners (`tb/efpga/run.sh`, `tb/efpga/run_wrapper.sh`,
 `EFPGA_DESIGN`, and the synthesis, `flow/librelane/scripts/efpga_synth.sh`)
 enter this shell by themselves. `util/mosaic_gen/efpga_gen.py`
 checks the three versions before it runs anything and refuses others;
-`mosaic doctor` does not check them. [efpga.md](efpga.md) describes what the
-tools produce.
+`mosaic doctor --efpga` runs the same check from any shell. [efpga.md](efpga.md)
+describes what the tools produce.
 
 ### The fabric shell
 
@@ -163,11 +163,15 @@ claims from Nix runs only.
 ```bash
 mosaic doctor           # human-readable
 mosaic --json doctor    # for scripts; exits 1 when a required tool is off-pin
+mosaic doctor --efpga   # the eFPGA's tools too, in `nix develop .#efpga`
 ```
 
 `doctor` reports:
 - the runtime;
-- each tool, required or advisory, with its version and the fix;
+- each tool, required or advisory, with its version and the fix; with
+  `--efpga`, FABulous, Yosys, nextpnr and `bit_gen` as well, checked by
+  `efpga_gen.py --check-tools` in the eFPGA shell unless FABulous is on `PATH`
+  (the script gives FABulous its own `HOME` and no PDK variable);
 - where each open PDK is installed: `gf180mcuD` in the repository clone made by
   `make -C flow/librelane clone-pdk`, and `sky130A` and `ihp-sg13g2` under
   `~/.ciel`.

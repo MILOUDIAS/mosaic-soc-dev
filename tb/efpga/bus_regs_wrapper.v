@@ -29,7 +29,11 @@ module top_wrapper;
     (* keep, BEL="X3Y2.FAB2RAM_D1" *) OutPass4_frame_config_mux rdata20_i (.I0(rdata[20]), .I1(rdata[21]), .I2(rdata[22]), .I3(rdata[23]));
     (* keep, BEL="X3Y1.FAB2RAM_D0" *) OutPass4_frame_config_mux rdata24_i (.I0(rdata[24]), .I1(rdata[25]), .I2(rdata[26]), .I3(rdata[27]));
     (* keep, BEL="X3Y1.FAB2RAM_D1" *) OutPass4_frame_config_mux rdata28_i (.I0(rdata[28]), .I1(rdata[29]), .I2(rdata[30]), .I3(rdata[31]));
-    (* keep, BEL="X3Y4.FAB2RAM_C" *) OutPass4_frame_config_mux ack_i (.I0(ack));
+    // I1 and I2 are task_done and the interrupt (hw/efpga/mosaic_efpga.sv):
+    // held low, as the shell holds them. Left unbound, I2 read 1 here and
+    // STATUS 0x42 (2026-11-30). Holding I2 alone moved the placement onto the
+    // first strobe line, which run_wrapper.sh needs empty; this one leaves it.
+    (* keep, BEL="X3Y4.FAB2RAM_C" *) OutPass4_frame_config_mux ack_i (.I0(ack), .I1(1'b0), .I2(1'b0));
     (* keep *) Global_Clock clk_i (.CLK(clk));
     bus_regs top_i (
         .clk(clk), .rst_n(rst_n), .valid(valid), .we(we), .addr0(addr0),

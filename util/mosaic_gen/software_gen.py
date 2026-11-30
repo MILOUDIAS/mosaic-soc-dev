@@ -74,6 +74,7 @@ TDU_SIZE = 0x0000_1000
 CLINT_OFFSET = 0x000B_0000
 CLINT_SIZE = 0x0001_0000
 EFPGA_OFFSET = 0x000C_0000  # the `efpga` entry of configs/general.hjson
+EFPGA_PLIC_SOURCE = 52  # its `efpga_intr` entry
 
 USER_PERIPHERALS: Mapping[str, tuple[str, int, int]] = {
     "rv_plic": ("PLIC", 0x0000_0000, 0x0001_0000),
@@ -712,6 +713,9 @@ def _memory_map_header(
                 [
                     f"#define MOSAIC_PLIC_NUM_TARGETS {cfg.total_cores}u",
                     "#define MOSAIC_PLIC_NUM_SOURCES 64u",
+                    # Pending bits, then a priority per source (rv_plic_reg_pkg).
+                    "#define MOSAIC_PLIC_IP0_OFFSET 0x00000000u",
+                    "#define MOSAIC_PLIC_PRIO_OFFSET(source) (0x00000010u + 4u * (source))",
                     "#define MOSAIC_PLIC_TARGET_BASE_OFFSET 0x00000200u",
                     "#define MOSAIC_PLIC_TARGET_STRIDE 0x00000100u",
                     "#define MOSAIC_PLIC_IE0_OFFSET(hart) "
@@ -736,6 +740,8 @@ def _memory_map_header(
                 f"#define MOSAIC_EFPGA_WINDOW_SIZE {_hex32(EFPGA_WINDOW_SIZE)}u",
             ]
         )
+        if "rv_plic" in selected:
+            lines.append(f"#define MOSAIC_EFPGA_PLIC_SOURCE {EFPGA_PLIC_SOURCE}u")
         if cfg.scheduler.tdu:
             # The fabric is the TDU's worker slot after the harts.
             lines.append(f"#define MOSAIC_EFPGA_TDU_SLOT {len(cfg.harts)}u")
