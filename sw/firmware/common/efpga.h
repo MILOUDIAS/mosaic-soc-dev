@@ -29,6 +29,7 @@
 #define MOSAIC_EFPGA_TIMEOUT 0x08u    // the design did not answer a request
 #define MOSAIC_EFPGA_BLOCKED 0x10u    // a request while the fabric was cut off
 #define MOSAIC_EFPGA_CUT 0x20u        // a task ended without task_done since cleared (W1C)
+#define MOSAIC_EFPGA_IRQ 0x40u        // the design's interrupt, as the PLIC gets it
 
 #define MOSAIC_EFPGA_NO_ANSWER 0xFAB00BADu  // a request or a task the design did not answer
 // Not a STATUS: a failure at boot whose low bits are the CLKDIV the wrapper
@@ -89,6 +90,46 @@ static inline void mosaic_efpga_connect(void) {
     *mosaic_efpga_reg(MOSAIC_EFPGA_CONTROL) = MOSAIC_EFPGA_USER_RESET;
     *mosaic_efpga_reg(MOSAIC_EFPGA_CONTROL) = 0u;
 }
+
+#ifdef MOSAIC_EFPGA_PLIC_SOURCE
+// The design's interrupt is source MOSAIC_EFPGA_PLIC_SOURCE of the PLIC, a
+// level: the design holds irq until firmware, through the user window, tells
+// it to drop it, and the wrapper holds it at 0 while the fabric is cut off.
+// `target` is a hart's context of the PLIC, its mhartid. The PLIC keeps a
+// source pending from when it rose until a claim, even while it is not
+// enabled (docs/efpga.md).
+static inline volatile uint32_t *mosaic_plic_reg(uint32_t offset) {
+    return (volatile uint32_t *)(uintptr_t)(MOSAIC_PLIC_BASE + offset);
+}
+
+// Lets the design's interrupt reach `target` (priority 1 over the target's
+// threshold, 0 out of reset), or not.
+static inline void mosaic_efpga_irq_enable(uint32_t target, uint32_t on) {
+    const uint32_t word = MOSAIC_EFPGA_PLIC_SOURCE / 32u;
+    const uint32_t bit = 1u << (MOSAIC_EFPGA_PLIC_SOURCE % 32u);
+    volatile uint32_t *enable = mosaic_plic_reg(MOSAIC_PLIC_IE0_OFFSET(target) + 4u * word);
+    *mosaic_plic_reg(MOSAIC_PLIC_PRIO_OFFSET(MOSAIC_EFPGA_PLIC_SOURCE)) = 1u;
+    *enable = on ? (*enable | bit) : (*enable & ~bit);
+}
+
+// Whether the PLIC holds the design's interrupt pending.
+static inline uint32_t mosaic_efpga_irq_pending(void) {
+    const uint32_t word = MOSAIC_EFPGA_PLIC_SOURCE / 32u;
+    const uint32_t pending = *mosaic_plic_reg(MOSAIC_PLIC_IP0_OFFSET + 4u * word);
+    return (pending >> (MOSAIC_EFPGA_PLIC_SOURCE % 32u)) & 1u;
+}
+
+// Claims the pending interrupt of `target` with the highest priority, and
+// returns its source (MOSAIC_EFPGA_PLIC_SOURCE for the design's), 0 if none.
+static inline uint32_t mosaic_plic_claim(uint32_t target) {
+    return *mosaic_plic_reg(MOSAIC_PLIC_CLAIM_COMPLETE_OFFSET(target));
+}
+
+// Ends the claim of `source`. A level still high is pending again at once.
+static inline void mosaic_plic_complete(uint32_t target, uint32_t source) {
+    *mosaic_plic_reg(MOSAIC_PLIC_CLAIM_COMPLETE_OFFSET(target)) = source;
+}
+#endif
 
 #ifdef MOSAIC_EFPGA_TDU_SLOT
 #include "tdu.h"

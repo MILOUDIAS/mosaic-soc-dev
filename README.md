@@ -17,12 +17,12 @@ generator validates the file, refuses it if it breaks a rule, and otherwise
 produces a design that can be simulated and, for a small family of designs,
 hardened into a layout.
 
-This is `configs/mosaic_wake_demo.yaml` with its comments removed. It describes
-three cores of three different kinds:
+This is `configs/mosaic_efpga_demo.yaml` with its comments removed. It describes
+three cores of three different kinds and an eFPGA fabric:
 
 ```yaml
 soc:
-  name: mosaic_wake_demo
+  name: mosaic_efpga_demo
   pdk: gf180mcu
   cores:
     - ip: cv32e20
@@ -53,12 +53,21 @@ soc:
     - gpio
     - timer
     - spi
+  efpga:
+    preset: small
 ```
 
 A *hart* is one hardware thread; every core here has exactly one. The `role`
 says how a hart leaves reset. The `titan` is the orchestrator: it runs from
 reset and boots from the boot ROM. `atlas` and `nano` harts are workers: they
 stay dormant until the orchestrator wakes them.
+
+`efpga` adds an eFPGA fabric, `small` (4x4, 64 LUT4, 8 pads) or `medium`
+(8x8, 384 LUT4, 16 pads), as a bus peripheral: its registers at `0x200C_0000`,
+the user design's window at `0x5000_0000`, and its interrupt as a source of the
+PLIC. With the TDU it is also a worker slot after the harts. Leave the key out
+for a SoC without one; `configs/mosaic_wake_demo.yaml` is this SoC without it.
+See [docs/efpga.md](docs/efpga.md).
 
 Everything generated goes into one directory, called a bundle:
 

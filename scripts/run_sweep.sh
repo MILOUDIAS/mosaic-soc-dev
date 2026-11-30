@@ -72,6 +72,7 @@ STEPS=(
   "efpga_serv|^### RESULT: EXIT SUCCESS.* with shell_regs.v in its eFPGA, checked by shell_regs_test.c, warm reboots: 0 |MOSAIC_CFG=configs/mosaic_efpga_serv.yaml EFPGA_DESIGN=tb/efpga/shell_regs.v EFPGA_TEST=tb/efpga/shell_regs_test.c tb/mosaic_soc/run_fw.sh"
   "efpga_medium|^### RESULT: EXIT SUCCESS.* with shell_regs.v in its eFPGA, checked by shell_regs_test.c, warm reboots: 0 |MOSAIC_CFG=configs/mosaic_efpga_medium.yaml EFPGA_DESIGN=tb/efpga/shell_regs.v EFPGA_TEST=tb/efpga/shell_regs_test.c tb/mosaic_soc/run_fw.sh"
   "efpga_task|^### RESULT: EXIT SUCCESS.* with task_count.v in its eFPGA, checked by task_count_test.c, warm reboots: 0 |MOSAIC_CFG=configs/mosaic_efpga_demo.yaml EFPGA_DESIGN=tb/efpga/task_count.v EFPGA_TEST=tb/efpga/task_count_test.c tb/mosaic_soc/run_fw.sh"
+  "efpga_irq|^### RESULT: EXIT SUCCESS.* with irq_job.v in its eFPGA, checked by irq_job_test.c, warm reboots: 0 |MOSAIC_CFG=configs/mosaic_efpga_demo.yaml EFPGA_DESIGN=tb/efpga/irq_job.v EFPGA_TEST=tb/efpga/irq_job_test.c tb/mosaic_soc/run_fw.sh"
   "efpga_blocka|^### RESULT: EXIT SUCCESS.*, shell_regs.v loaded in the eFPGA and checked |MOSAIC_CFG=configs/mosaic_block_efpga.yaml EFPGA_DESIGN=tb/efpga/shell_regs.v tb/mosaic_soc/run_generic.sh"
   "efpga_synth|^SYNTH PASS preset=small |flow/librelane/scripts/efpga_synth.sh small"
   "efpga_netlist|^TB PASS netlist=small |tb/efpga/run_netlist.sh"
@@ -162,7 +163,9 @@ for entry in "${STEPS[@]}"; do
   rc=$?
   dur=$((SECONDS - start))
 
-  if [ "$rc" -ne 0 ]; then
+  if [ "$rc" -eq 77 ]; then  # the step's input is not in this checkout: never a pass
+    verdict="SKIP"
+  elif [ "$rc" -ne 0 ]; then
     verdict="FAIL(exit=$rc)"
   elif ! grep -qE "$marker" "$log"; then
     verdict="FAIL(no-marker)"
@@ -178,9 +181,12 @@ echo "===================== SWEEP SUMMARY ====================="
 awk -F'\t' '{printf "%-26s %-14s %6s\n", $1, $2, $3}' "$RESULTS"
 echo "---------------------------------------------------------"
 awk -F'\t' -v excluded="$EXCLUDED" '
-  {total++; if ($2 ~ /^PASS/) pass++; else {fail++; failed = failed "\n  " $1 "  " $4}}
+  {total++; if ($2 ~ /^PASS/) pass++
+   else if ($2 == "SKIP") {skip++; skipped = skipped " " $1}
+   else {fail++; failed = failed "\n  " $1 "  " $4}}
   END {
     printf "PASS %d   FAIL %d   (ran %d)\n", pass, fail, total
+    if (skip > 0) printf "SKIP %d, an input not in this checkout (see the log):%s\n", skip, skipped
     if (excluded > 0) printf "NOT RUN: %d step(s) excluded by --only\n", excluded
     if (fail > 0) printf "failing steps:%s\n", failed
   }' "$RESULTS"

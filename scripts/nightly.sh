@@ -16,7 +16,7 @@
 #     flow runs, or with under 8 GiB of memory and swap or 20 GiB of disk free;
 #   - it stops, keeping the steps it ran, when a physical flow (OpenROAD,
 #     KLayout, Magic, Netgen) or another sweep starts, when memory and swap
-#     fall under 2 GiB, or after 5 hours;
+#     fall under 2 GiB, or after 6 hours;
 #   - it runs at nice 19 with idle I/O, and first for the OOM killer
 #     (OOMScoreAdjust=1000): a shortage ends the sweep, not your run;
 #   - PDK_ROOT and PDK are unset, so no step reaches a PDK outside the
@@ -34,7 +34,7 @@ cd "$REPO" || exit 1
 NIGHTLY="${NIGHTLY_DIR:-$REPO/build/nightly}"
 UNITS="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
 AT="02:30"
-HOURS=5
+HOURS=6
 KEEP=14
 GIB=$((1024 * 1024))  # kB, as /proc/meminfo and df -k count
 
@@ -90,17 +90,19 @@ stop_sweep() {
 
 # The night's REPORT, a line of history.tsv, latest, a notification, the pruning.
 finish() {  # $1: the night's directory; $2: why it did not run or stopped, or empty
-  local dir="$1" why="$2" res="$1/results.tsv" prev="" d n=0 pass=0 fail=0 verdict
+  local dir="$1" why="$2" res="$1/results.tsv" prev="" d n=0 pass=0 fail=0 skip=0 verdict
   for d in $(ls -1d "$NIGHTLY"/20*/ 2>/dev/null); do
     [ "${d%/}" != "$dir" ] && [ -s "$d/results.tsv" ] && prev="${d%/}"
   done
   if [ -s "$res" ]; then
-    n=$(grep -c . "$res"); pass=$(grep -c $'\tPASS' "$res"); fail=$((n - pass))
+    n=$(grep -c . "$res"); pass=$(grep -c $'\tPASS' "$res"); skip=$(grep -c $'\tSKIP\t' "$res")
+    fail=$((n - pass - skip))
   fi
   case "$why" in
-    "") if [ "$fail" -eq 0 ] && [ "$n" -gt 0 ]; then verdict="NIGHTLY PASS $pass steps"
-        else verdict="NIGHTLY FAIL $fail of $n: $(awk -F'\t' '$2 !~ /^PASS/ {printf "%s ", $1}' "$res" 2>/dev/null)"
-        fi ;;
+    "") if [ "$fail" -eq 0 ] && [ "$pass" -gt 0 ]; then verdict="NIGHTLY PASS $pass steps"
+        else verdict="NIGHTLY FAIL $fail of $n: $(awk -F'\t' '$2 !~ /^(PASS|SKIP)/ {printf "%s ", $1}' "$res" 2>/dev/null)"
+        fi
+        [ "$skip" -eq 0 ] || verdict="$verdict, $skip skipped: $(awk -F'\t' '$2 == "SKIP" {printf "%s ", $1}' "$res")" ;;
     SKIPPED*) verdict="NIGHTLY $why" ;;
     *) verdict="NIGHTLY STOPPED after $n steps ($pass pass, $fail fail): $why" ;;
   esac
@@ -108,8 +110,8 @@ finish() {  # $1: the night's directory; $2: why it did not run or stopped, or e
     echo "$verdict"
     if [ -n "$prev" ] && [ -s "$res" ]; then
       echo "newly failing, passed on $(basename "$prev"): $(awk -F'\t' 'NR == FNR {if ($2 == "PASS") ok[$1]; next}
-        $2 !~ /^PASS/ && ($1 in ok) {printf "%s ", $1}' "$prev/results.tsv" "$res")"
-      echo "fixed since $(basename "$prev"): $(awk -F'\t' 'NR == FNR {if ($2 != "PASS") bad[$1]; next}
+        $2 !~ /^(PASS|SKIP)/ && ($1 in ok) {printf "%s ", $1}' "$prev/results.tsv" "$res")"
+      echo "fixed since $(basename "$prev"): $(awk -F'\t' 'NR == FNR {if ($2 !~ /^(PASS|SKIP)/) bad[$1]; next}
         $2 == "PASS" && ($1 in bad) {printf "%s ", $1}' "$prev/results.tsv" "$res")"
     fi
     [ -f "$dir/tree" ] && cat "$dir/tree"

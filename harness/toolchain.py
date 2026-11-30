@@ -10,10 +10,12 @@ labelled `iic:<tag>` so its results are never mistaken for nix-produced ones.
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence
 
@@ -145,6 +147,34 @@ def check_tools(environ: Mapping[str, str],
     return rows
 
 
+_EFPGA_FIX = "nix develop .#efpga   (see docs/efpga.md)"
+
+
+def efpga_tools(environ: Mapping[str, str], repo_root: Path,
+                run: Callable[..., Any] = subprocess.run) -> List[Dict[str, Any]]:
+    """Rows for the eFPGA tools, checked by util/mosaic_gen/efpga_gen.py as it
+    checks them before every run, in `nix develop .#efpga` unless FABulous is on
+    PATH. FABulous is run only through that script (AGENTS.md, rule 10)."""
+    gen = [sys.executable, str(repo_root / "util/mosaic_gen/efpga_gen.py"), "--check-tools"]
+    if shutil.which("FABulous", path=environ.get("PATH")) is None:  # looked up, not run
+        gen = ["nix", "develop", f"{repo_root}#efpga", "--option", "warn-dirty", "false",
+               "--command", "python3", *gen[1:]]
+    env = {k: v for k, v in environ.items() if not k.upper().startswith("PDK")}
+    try:
+        out = run(gen, capture_output=True, text=True, env=env, cwd=repo_root, timeout=1800)
+        tools = json.loads(out.stdout.strip().splitlines()[-1]) if out.returncode == 0 else None
+        error = (out.stderr.strip().splitlines() or ["no output"])[-1]
+    except (OSError, subprocess.TimeoutExpired, ValueError, IndexError) as err:
+        tools, error = None, str(err)
+    if not tools:
+        return [{"name": "efpga-tools", "required": True, "ok": False, "found": error,
+                 "path": None, "detail": "util/mosaic_gen/efpga_gen.py --check-tools",
+                 "fix": _EFPGA_FIX}]
+    return [{"name": name, "required": True, "ok": True, "found": tool.get("version") or "found",
+             "path": tool.get("path"), "detail": "the eFPGA's pin (util/mosaic_gen/efpga_gen.py)",
+             "fix": _EFPGA_FIX} for name, tool in tools.items()]
+
+
 def pdk_roots(repo_root: Path, home: Path) -> List[Dict[str, Any]]:
     """Where each open PDK is on this machine (informational)."""
     ciel = home / ".ciel" / "ciel"
@@ -180,11 +210,14 @@ def doctor(environ: Optional[Mapping[str, str]] = None,
            repo_root: Optional[Path] = None,
            which: Optional[Callable[[str], Optional[str]]] = None,
            version: Callable[[List[str]], str] = _version,
-           home: Optional[Path] = None) -> SkillResult:
+           home: Optional[Path] = None, efpga: bool = False,
+           run: Callable[..., Any] = subprocess.run) -> SkillResult:
     environ = os.environ if environ is None else environ
     repo_root = repo_root or REPO_ROOT
     rt = runtime(environ)
     tools = check_tools(environ, which, version)
+    if efpga:
+        tools += efpga_tools(environ, repo_root, run)
     lock = repo_root / "flake.lock"
     revs = lock_revs(lock) if lock.exists() else {}
     warnings = ambient_pdk_warnings(environ, repo_root)

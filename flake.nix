@@ -136,6 +136,9 @@
             RISCV_XHEEP = "${own.riscv-toolchain}";
             COMPILER_PREFIX = "riscv32-none-";
             MOSAIC_TOOLCHAIN = "nix";
+            # For floogen alone (util/mosaic_gen/floonoc_gen.py): the numpy
+            # wheel in .venv loads libstdc++ and libz from the system.
+            MOSAIC_FLOOGEN_LIBS = libs;
             # The Python layer stays the repo's .venv (util/python-requirements.txt):
             # FuseSoC's generators call a bare `python` that needs pyyaml, hjson
             # and mako, which the cocotb-only interpreter above lacks. cocotb's

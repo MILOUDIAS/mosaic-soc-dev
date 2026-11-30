@@ -277,6 +277,7 @@ module mosaic_soc
   // and its worker slot, the TDU's last (EFPGA_TDU_SLOT)
   logic efpga_task_wake, efpga_task_park, efpga_task_sleep, efpga_task_pop, efpga_task_pop_gnt;
   logic [31:0] efpga_task_pop_data;
+  logic efpga_intr;  // the design's interrupt: the PLIC's source efpga_intr
 % if tdu_enabled:
   logic [mosaic_soc_pkg::TDU_SLOTS-1:0] tdu_slot_sleep, tdu_slot_wake, tdu_slot_park;
   assign tdu_slot_sleep = {efpga_task_sleep, core_sleep};
@@ -747,6 +748,7 @@ module mosaic_soc
       .task_pop_o(efpga_task_pop),
       .task_pop_gnt_i(efpga_task_pop_gnt),
       .task_pop_data_i(efpga_task_pop_data),
+      .irq_o(efpga_intr),
       // Pad k of the fabric is an option of the pad that carries gpio_k
       // (configs/pad_cfg.py), which pad_control gives to the fabric on request.
       .pad_in_i({${", ".join(f"efpga_pad_{k}_i" for k in reversed(range(efpga["pads"])))}}),
@@ -765,6 +767,9 @@ module mosaic_soc
       .irq_plic_o(irq_external),
       .msip_o(irq_software),
       .w25q128jw_controller_intr_i(w25q128jw_controller_intr),
+% if efpga:
+      .efpga_intr_i(efpga_intr),
+% endif
       .cio_gpio_i(gpio_in),
       .cio_gpio_o(gpio_out),
       .cio_gpio_en_o(gpio_oe),

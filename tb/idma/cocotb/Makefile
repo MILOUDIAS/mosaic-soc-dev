@@ -1,5 +1,5 @@
 # cocotb + Verilator Makefile for the iDMA per-block test.
-# Run via ./run.sh, or: make SIM=verilator
+# Run via ./run.sh, which generates the two packages this reads.
 
 SIM           ?= verilator
 TOPLEVEL_LANG ?= verilog
@@ -18,6 +18,9 @@ OBI  := $(REPO)/hw/vendor/pulp_platform/obi
 DMA  := $(REPO)/hw/vendor/xheep/dma/rtl
 PRIM := $(REPO)/hw/vendor/lowrisc/opentitan/hw/ip/prim/rtl
 TB   := $(REPO)/tb/idma
+# Set by run.sh: the generated bundle and regtool's output.
+MOSAIC_GENERATED_ROOT ?= $(REPO)/build/mosaic/INVALID-MANIFEST-NOT-SUPPLIED/generated
+DMA_REG ?= $(REPO)/build/idma_cocotb
 
 # Packages first (declaration order), then RTL + tb.
 VERILOG_SOURCES = \
@@ -27,8 +30,8 @@ VERILOG_SOURCES = \
   $(INC)/reg_pkg.sv \
   $(INC)/fifo_pkg.sv \
   $(INC)/addr_map_rule_pkg.sv \
-  $(INC)/mosaic_soc_pkg.sv \
-  $(DMA)/dma_reg_pkg.sv \
+  $(MOSAIC_GENERATED_ROOT)/hw/mosaic_soc/include/mosaic_soc_pkg.sv \
+  $(DMA_REG)/dma_reg_pkg.sv \
   $(IDMA)/rtl/idma_reg32_3d_reg_pkg.sv \
   $(IDMA)/rtl/idma_pkg.sv \
   $(IDMA)/rtl/idma_reg_top.sv \
@@ -50,5 +53,10 @@ COMPILE_ARGS += -I$(IDMA)/rtl/include -I$(OBI)/include -I$(PRIM)
 COMPILE_ARGS += -y $(IDMA)/rtl -y $(IDMA)/rtl/backend -y $(IDMA)/rtl/midend
 COMPILE_ARGS += -y $(IDMA)/rtl/frontend -y $(CC)/src -y $(AXI)/src -y $(RI)/src
 COMPILE_ARGS += -y $(PRIM) -y $(INC) -y $(DMA) -y $(TB)
+
+# Verilator gives its run-once code no -O, and nix's compiler wrapper then adds
+# -O2: the 4,000-line constructor that registers 3,239 signals for cocotb took
+# 1 h 51 min at -O2 and 3 s at -O0 (2026-11-29).
+BUILD_ARGS += OPT_SLOW=-O0
 
 include $(shell cocotb-config --makefiles)/Makefile.sim

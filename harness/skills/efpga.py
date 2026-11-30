@@ -88,7 +88,8 @@ def new_design(name: str, directory: str = ".") -> SkillResult:
     design.write_text(
         f"// {name}: written by ./mosaic efpga new from tb/efpga/shell_regs.v\n"
         "// (Apache-2.0 WITH SHL-2.1). The shell's TDU ports, task_valid, task_id,\n"
-        "// task_done and task_result, are in docs/efpga.md; tb/efpga/task_count.v uses them.\n"
+        "// task_done and task_result, and its interrupt, irq, are in docs/efpga.md;\n"
+        "// tb/efpga/task_count.v and tb/efpga/irq_job.v use them.\n"
         + body)
     test.write_text(
         f"// The check of {name}.v that TITAN runs once the design is loaded:\n"

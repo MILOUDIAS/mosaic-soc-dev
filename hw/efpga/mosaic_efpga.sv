@@ -16,6 +16,7 @@
 //                      [4] blocked: an access while isolated         (W1C)
 //                      [5] cut: a task ended without the design's task_done
 //                          (cut off, or parked by the TDU)             (W1C)
+//                      [6] irq: the design's interrupt, as irq_o has it
 //                      [10:8] cause of the error (cause_e)
 //   0x8 CONTROL    RW  [0] isolate (reset 1)  [1] user reset (reset 1)
 //                      W [2] clear: forget the configuration and start again
@@ -85,6 +86,11 @@
 // task_done it raises later would end the next task. A design that cannot
 // drop a task needs its user reset after a cut.
 //
+// Interrupt. irq_o is the design's irq, a level, taken on the pulses of the
+// fabric's clock as ack is, and 0 whenever the fabric is not connected: while it
+// loads, unloads or is isolated. The PLIC's source efpga_intr is irq_o. The
+// design keeps irq high until firmware, through the window, tells it to drop it.
+//
 // User window. MOSAIC's OBI response has no error signal, so the hard part
 // answers every request itself: with NoAnswer (0xFAB0_0BAD) when the fabric is
 // cut off, at the request or while it is open (`blocked`), or when the user
@@ -101,6 +107,7 @@
 // with ctl[15] task_valid and ctl[31:16] task_id, and for g < 4
 //   FAB2RAM_D_O[16g+8 +: 8]  task_result[8g +: 8]
 //   FAB2RAM_C_O[1]           task_done
+//   FAB2RAM_C_O[2]           irq
 // Four-phase handshake: valid stays high, with addr, we, be and wdata stable,
 // until ack is seen high; ack must then fall before the next request starts.
 // A design acts once, when it raises ack, and never raises ack while valid is
@@ -134,6 +141,9 @@ module mosaic_efpga #(
     output logic        task_pop_o,
     input  logic        task_pop_gnt_i,
     input  logic [31:0] task_pop_data_i,
+
+    // The design's interrupt, for the PLIC: 0 while the fabric is cut off.
+    output logic irq_o,
 
     // The pads of the west edge, two per row. pad_oe_o is 0 while isolated.
     // Connected, a pad the design does not bind is not released: its enable
@@ -279,7 +289,8 @@ module mosaic_efpga #(
       reg_rsp_o.rdata = {
         21'b0,
         cause_q,
-        2'b0,
+        1'b0,
+        irq_o,
         cut_q,
         blocked_q,
         timeout_q,
@@ -535,12 +546,14 @@ module mosaic_efpga #(
       u_addr_q <= '0;
       u_wdata_q <= '0;
       ack_q <= 1'b0;
+      irq_o <= 1'b0;
       fab_en_q <= 1'b0;
       rdata_q <= '0;
       resp_q <= '0;
       u_cnt_q <= '0;
     end else begin
       ack_q <= fab_en & (fab_tick ? FAB2RAM_C_O[0] : ack_q);
+      irq_o <= fab_en & (fab_tick ? FAB2RAM_C_O[2] : irq_o);
       fab_en_q <= fab_en & (fab_tick | fab_en_q);
       if (fab_tick) begin
         rdata_q <= rdata_x[31:0];

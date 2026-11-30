@@ -1346,7 +1346,7 @@ def cmd_flow_preflight(args):
 
 def cmd_doctor(args):
     from .toolchain import doctor
-    result = doctor()
+    result = doctor(efpga=args.efpga)
     if not _JSON_MODE:
         print(f"runtime: {result.details['runtime']}")
         for t in result.details["tools"]:
@@ -1895,9 +1895,11 @@ def main():
                     help="efpga: a chip in its pad ring, not a block (more memory)")
 
     # doctor
-    subparsers.add_parser(
+    dr = subparsers.add_parser(
         "doctor",
         help="Check this machine's toolchain against the pins (docs/reproducing.md)")
+    dr.add_argument("--efpga", action="store_true",
+                    help="also the eFPGA's tools, in `nix develop .#efpga` (docs/efpga.md)")
 
     # pdk-port
     pp = subparsers.add_parser(
