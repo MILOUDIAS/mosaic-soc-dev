@@ -949,7 +949,13 @@ the load, about 35 s a stream. For `shell_regs`, `dprove`'s correspondence
 of the flip-flops reduces the miter's 68 to 8, and `pdr`'s invariant has 64
 clauses. On `medium` (`--preset medium`), `shell_regs` and `task_fsm` were
 proved and their controls failed in 24 minutes at 3.6 GB, about 5 minutes a
-stream for the fabric's 8x8 tiles.
+stream for the fabric's 8x8 tiles. On 2026-12-01 the seven examples and
+`shell_regs16` were proved on `medium` in 1 h 48 min at 3.6 GB, and seven of
+their eight controls gave a counterexample in cycle 4 or 5. The kernel killed
+the eighth, `shell_regs` with `task_count`'s stream, for lack of memory while
+another build ran on the machine; run again with `task_count`, it gave its
+counterexample in cycle 4 (22 minutes for both pairs). `medium` is not in the
+sweep step `efpga_equiv`, which proves on `small`.
 
 Faults it finds: as for the bench, 12 bits that `shell_regs` sets, picked at
 random, each cleared alone in the last write of its frame. The proof gave a
