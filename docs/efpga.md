@@ -127,9 +127,10 @@ ships in its project template.
 5,784 bytes, whose streams have 2,343 words to load and 1,964 to unload. The
 wrapper, the shell, the pads and the loader take their sizes from the
 generated fabric; the bus of the user window still uses the four rows of the
-east edge nearest Y`<rows>`. Only the SoC step `efpga_medium` runs it: the
-benches of the fabric and of the wrapper, and the test designs with their own
-top_wrapper, are for `small`.
+east edge nearest Y`<rows>`. Only the SoC step `efpga_medium` runs it, with
+`tb/efpga/shell_regs16.v`, the shell example on all 16 pads, and its check
+`shell_regs16_test.c`: the benches of the fabric and of the wrapper, and the
+test designs with their own top_wrapper, are for `small`.
 
 ## Generating a fabric and bitstreams
 
@@ -194,7 +195,7 @@ With this key the generator puts the wrapper and the fabric of the preset in
 | The user window | `0x5000_0000`, 4 KB: a slave of the system crossbar |
 | The fabric | `<bundle>/generated/efpga/`: `efpga_gen.py` without designs |
 | The design's interrupt | source 52 of the PLIC, `efpga_intr` of `configs/general.hjson` ([The design's interrupt](#the-designs-interrupt)) |
-| The pads | two per row of the preset, 8 for `small` and 16 for `medium`: pad `k` of the fabric is the last option of the pad that carries `gpio_k` (`configs/pad_cfg.py`); `pad_control` gives it to the fabric only on request |
+| The pads | two per row of the preset, 8 for `small` and 16 for `medium`: pad `k` of the fabric is the last option of the pad that carries `gpio_k` (`configs/pad_cfg.py`); `pad_control` gives it to the fabric only on request. On `medium`, pads 14 and 15 are those of `spi_slave_sck` and `spi_slave_cs`. Until 2026-11-30 a pad took its cell from its first option, so these two and `spi_slave_mosi` were input cells, and the first `efpga_medium` on 16 pads stopped when the fabric drove pad 14. `hw/system/pad_ring.sv.tpl` now gives a pad that one option drives and another reads a bidirectional cell; `gpio_14`, `gpio_15` and `gpio_17` can drive their pads too |
 | The addresses, for firmware | `MOSAIC_EFPGA_BASE`, `MOSAIC_EFPGA_WINDOW_BASE` and `MOSAIC_EFPGA_WINDOW_SIZE` in `mosaic_memory_map.h`, with `MOSAIC_EFPGA_PLIC_SOURCE`, `MOSAIC_EFPGA_PADS` and the `pad_control` register and value of each pad; `MOSAIC_ASM_EFPGA_BASE` and `MOSAIC_ASM_EFPGA_WINDOW_BASE` in `mosaic_memory_map.inc` |
 
 The always-on domain is neither clock-gated nor power-gated. The wrapper takes
@@ -1169,7 +1170,9 @@ fabric step 91 s. With the fabric's clock at one cycle in four, on 2026-10-31,
 8,614 s with one compile job (`VJOBS=1`), its boot still ending at 45 ms, at
 5.9 µs of simulated time per second. Three earlier attempts at that step, with
 more compile jobs and a browser open on this 11 GB machine, were stopped for
-low memory during the Verilator build.
+low memory during the Verilator build. On 2026-11-30, with `shell_regs16` on
+16 pads, it took 8,378 s alone on the machine. Run beside the `medium` proofs
+(3.6 GB), both were stopped for low memory: run the two one after the other.
 
 ```bash
 nix develop .#sim --command tb/efpga/run.sh

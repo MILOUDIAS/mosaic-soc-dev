@@ -83,8 +83,15 @@ module pad_ring (
     elif has_output_pin and not has_input_pin and not has_inout_pin:
         pad_oe_i = "1\'b1"
         pad_out_o = ""
+
+    # The cell follows the ports: a pad that one option drives and another reads
+    # is bidirectional, whichever option comes first. spi_slave_sck is an input,
+    # and gpio_14 on its pad drove an input cell (efpga_medium, 2026-11-30).
+    cell = pad.iocell.rtl_wrapper
+    if has_inout_pin or (has_input_pin and has_output_pin):
+        cell = "pad_cell_inout"
     %>
-    ${pad.iocell.rtl_wrapper} #(
+    ${cell} #(
         .PADATTR(${num_attribute_bits})
     ) u_pad_${pad.name} (
         .pad_in_i(${pad_in_i}),
