@@ -182,6 +182,7 @@ be_pin                  east_edge_pins           +fault=be_pin
 frame_check_ignored     check_bit_not_compared   +fault=frame_check_ignored
 tag_ignored             load_over_a_design       +fault=tag_ignored
 no_flush                unload_without_flush     +fault=no_flush
+strobe_late             frame_data_moved_after_a_strobe +silent_run +fault=strobe_late
 reset_forgets           warm_reset_cleared       +fault=reset_forgets
 check_forgets           warm_reset_cleared       +fault=check_forgets
 check_b_forgets         warm_reset_cleared       +fault=check_b_forgets
@@ -219,6 +220,6 @@ if [ -n "${EFPGA_NETLIST:-}" ]; then
   done
   TABLES=" latch_tables=3"
 fi
-[ $FAILED -eq 0 ] && [ $RUNS -eq $((34 * $(wc -w <<< "$SIMS"))) ] \
+[ $FAILED -eq 0 ] && [ $RUNS -eq $((35 * $(wc -w <<< "$SIMS"))) ] \
   || { echo "TB FAIL reason=a_run_did_not_give_the_expected_result"; exit 1; }
 echo "TB PASS wrapper=mosaic_efpga fabric=small ${EFPGA_NETLIST:+netlist=$(basename "$EFPGA_NETLIST") }simulators=${SIMS// /,} runs=$RUNS$TABLES"

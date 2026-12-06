@@ -52,6 +52,12 @@ fi
 export REGTOOL="${REGTOOL:-${REPO_ROOT}/hw/vendor/pulp_platform/register_interface/vendor/lowrisc_opentitan/util/regtool.py}"
 export PERIPH_STRUCTS_GEN="${PERIPH_STRUCTS_GEN:-${REPO_ROOT}/util/periph_structs_gen/periph_structs_gen.py}"
 export TEMPLATE_FILE="${TEMPLATE_FILE:-${REPO_ROOT}/util/periph_structs_gen/periph_structs.tpl}"
+# OpenTitan's primgen (hw/vendor/lowrisc/opentitan/hw/ip/prim/util/primgen.py)
+# lists a primitive's parameters from a set, in an order that follows Python's
+# hash seed: two setups of one bundle wrote prim_flop_en.sv differently, and a
+# layout's record of its sources refused `efpga harden --resume` (2026-12-04).
+# A fixed seed makes a bundle's generated sources the same at every setup.
+export PYTHONHASHSEED=0
 
 FUSESOC_ARGS=()
 if [ -n "$MANIFEST" ]; then

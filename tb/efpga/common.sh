@@ -34,6 +34,19 @@ efpga_generate() {
   efpga_defs
 }
 
+# The fabric of preset $1 that its macro is stitched from (tb/efpga/run_netlist.sh)
+# and that a check of the macro regenerates (tb/efpga/run_diff.sh): `small` as
+# efpga_generate; another preset in build/efpga/<preset>, with the shell
+# examples task_count and shell_regs, since the two designs with a wrapper of
+# their own are written for small's edges. Sets OUT and DEFS.
+efpga_generate_for_macro() {
+  [ "$1" != small ] || { efpga_generate; return; }
+  OUT="$REPO/build/efpga/$1"
+  efpga_gen --preset "configs/efpga/$1.csv" --out "$OUT" \
+    --shell tb/efpga/task_count.v --shell tb/efpga/shell_regs.v
+  efpga_defs
+}
+
 # The fabric a bench compiles: FABRIC, the generated RTL, or with
 # EFPGA_NETLIST=<the --out of efpga_gen.py --stitch> the hardened fabric: the
 # stitched macro's netlist, the tiles' netlists and GF180MCU's cell models

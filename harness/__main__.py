@@ -985,7 +985,7 @@ def cmd_efpga(args):
                                   macro=args.macro, layout=args.layout, div=args.div,
                                   on_output=output)
     elif args.efpga_cmd == "macro":
-        result = efpga.build_macro(on_output=output)
+        result = efpga.build_macro(preset=args.preset, on_output=output)
     else:
         result = efpga.harden(config=args.config, chip=args.chip, macro=args.macro,
                               tag=args.tag, overwrite=args.overwrite,
@@ -1825,8 +1825,12 @@ def main():
                                           "window's timing (mosaic efpga harden)")
     ef_run.add_argument("--div", type=int,
                         help="the fabric's clock at one cycle in DIV (default: the least that passes)")
-    ef_sub.add_parser(
+    ef_macro = ef_sub.add_parser(
         "macro", help="Harden the fabric tile by tile and stitch its macro (hours; physical)")
+    ef_macro.add_argument("--preset", default="small",
+                          help="the fabric, configs/efpga/<preset>.csv (default: %(default)s); "
+                               "small writes build/efpga_netlist/fabric, another preset "
+                               "build/efpga_netlist/fabric_<preset>")
     ef_h = ef_sub.add_parser(
         "harden", help="Harden the SoC with the macro, time it, run its netlist (hours; physical)")
     ef_h.add_argument("--config", required=True, help="the SoC configuration, with soc.efpga")

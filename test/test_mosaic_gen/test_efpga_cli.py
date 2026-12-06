@@ -35,12 +35,13 @@ class _Runner:
                            details={})
 
 
-def _macro(tmp_path, gate=None, clean=True, name="macro", nl="n1"):
+def _macro(tmp_path, gate=None, clean=True, name="macro", nl="n1", preset="small"):
     d = tmp_path / name
     d.mkdir()
     views = "macro/fabric/final_views/"
     (d / "manifest.json").write_text(json.dumps(
-        {"fabric_macro": {"clean": clean,
+        {"fabric": {"path": str(REPO_ROOT / "build/efpga" / preset)},
+         "fabric_macro": {"clean": clean,
                           "gate": {k: 0 for k in MACRO_GATE} if gate is None else gate},
          "outputs": {views + "def/eFPGA.def": "d", views + "lef/eFPGA.lef": "l",
                      views + "nl/eFPGA.nl.v": nl,
@@ -95,7 +96,40 @@ def test_check_refuses_a_macro_of_another_preset(monkeypatch, tmp_path):
     result = efpga.check_designs([SHELL_REGS], preset="medium", macro=str(_macro(tmp_path)),
                                  runner=r)
     assert not result.ok and not r.calls
-    assert any("fabric of small" in e for e in result.errors)
+    assert any("fabric of small: give --preset small" in e for e in result.errors)
+
+
+def test_check_on_a_medium_macro_runs_its_netlist(monkeypatch, tmp_path):
+    monkeypatch.setattr(efpga, "check_pdk", lambda root, rep: None)
+    macro = _macro(tmp_path, preset="medium")
+    r = _Runner()
+    assert not efpga.check_designs([SHELL_REGS], macro=str(macro), runner=r).ok
+    assert efpga.check_designs([SHELL_REGS], preset="medium", macro=str(macro), runner=r).ok
+    assert r.calls[0][1]["env"] == {"EFPGA_PRESET": "medium", "EFPGA_NETLIST": str(macro)}
+
+
+# ── macro ────────────────────────────────────────────────────────────
+@pytest.mark.parametrize("preset", ["small", "medium"])
+def test_macro_passes_its_preset(monkeypatch, preset):
+    monkeypatch.setattr(efpga, "check_pdk", lambda root, rep: None)
+    r = _Runner()
+    assert efpga.build_macro(preset=preset, runner=r).ok
+    (flow, kw), = r.calls
+    assert flow == "efpga-macro" and kw["env"] == {"EFPGA_PRESET": preset}
+
+
+def test_macro_refuses_an_unknown_preset():
+    r = _Runner()
+    result = efpga.build_macro(preset="huge", runner=r)
+    assert not result.ok and not r.calls
+    assert any("no preset huge" in e for e in result.errors)
+
+
+def test_macro_path_is_what_run_netlist_writes():
+    assert efpga.macro_path("small") == "build/efpga_netlist/fabric"
+    assert efpga.macro_path("medium") == "build/efpga_netlist/fabric_medium"
+    script = (REPO_ROOT / "tb/efpga/run_netlist.sh").read_text()
+    assert 'FABRIC_RUN="$RUN/fabric$SUFFIX"' in script and 'SUFFIX="_$PRESET"' in script
 
 
 def test_check_refuses_a_macro_failing_a_gate(tmp_path):

@@ -319,7 +319,7 @@ FLOWS: Dict[str, Dict[str, Any]] = {
     "efpga-macro": {
         "cmd": ["bash", "tb/efpga/run_netlist.sh"],
         "marker": r"^TB PASS netlist=",
-        "description": "eFPGA fabric hardened as tiles and stitched into a macro, netlist simulated",
+        "description": "eFPGA fabric hardened as tiles and stitched into a macro, timed, netlist checked",
         "effect": "execute",
         "cost": "hours",
         "scopes": ["physical"],

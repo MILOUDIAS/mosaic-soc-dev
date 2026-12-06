@@ -20,6 +20,7 @@ never on an exit code.
 """
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 from typing import Callable, List, Optional
@@ -34,6 +35,21 @@ from .flow_runner import FlowRunner
 DEFAULT_CONFIG = "configs/mosaic_efpga_demo.yaml"
 #: The macro `mosaic efpga macro` (tb/efpga/run_netlist.sh) writes.
 DEFAULT_MACRO = "build/efpga_netlist/fabric"
+
+
+def macro_path(preset: str = "small") -> str:
+    """Where `mosaic efpga macro --preset <preset>` writes its macro."""
+    return DEFAULT_MACRO if preset == "small" else f"{DEFAULT_MACRO}_{preset}"
+
+
+def macro_preset(macro: Path) -> Optional[str]:
+    """The preset a stitched macro was made from: the name of the fabric
+    directory its manifest records (build/efpga/<preset>), or None."""
+    try:
+        fabric = json.loads((macro / "manifest.json").read_text())["fabric"]["path"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    return Path(fabric).name
 
 
 def _refused(skill_summary: str, errors: List[str]) -> SkillResult:
@@ -124,8 +140,9 @@ def check_designs(designs: List[str], *, preset: str = "small",
         check_efpga_macro(Path(macro).resolve(), rep, current=False)
         check_pdk(REPO_ROOT, rep)
         errors += rep.blocking
-        if preset != "small":  # tb/efpga/run_netlist.sh hardens small alone
-            errors.append(f"--macro is the fabric of small; a check of {preset} runs its RTL")
+        made_from = macro_preset(Path(macro))
+        if made_from and made_from != preset:
+            errors.append(f"--macro is the fabric of {made_from}: give --preset {made_from}")
     if errors:
         return _refused("refused before running", errors)
     env = {"EFPGA_PRESET": preset}
@@ -205,14 +222,17 @@ def run_design(design: str, *, config: str = DEFAULT_CONFIG,
     return result
 
 
-def build_macro(*, runner: Optional[FlowRunner] = None,
+def build_macro(*, preset: str = "small", runner: Optional[FlowRunner] = None,
                 on_output: Optional[Callable[[str], None]] = None) -> SkillResult:
-    """The preset `small` hardened tile by tile, stitched, and its netlist
-    simulated: tb/efpga/run_netlist.sh, writing DEFAULT_MACRO."""
+    """A preset hardened tile by tile, stitched, timed, and its netlist checked
+    (its wiring; simulated on small, tiles as small's on another preset):
+    tb/efpga/run_netlist.sh, writing macro_path(preset)."""
+    if not (REPO_ROOT / "configs/efpga" / f"{preset}.csv").is_file():
+        return _refused("refused before running", [f"no preset {preset} in configs/efpga/"])
     rep = Preflight(stage="efpga")
     check_pdk(REPO_ROOT, rep)
     refused = _preflight_result(rep)
-    return refused or (runner or FlowRunner()).run("efpga-macro",
+    return refused or (runner or FlowRunner()).run("efpga-macro", env={"EFPGA_PRESET": preset},
                                                    on_output=on_output)
 
 

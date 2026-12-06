@@ -37,8 +37,6 @@ mosaic_need_verilator
 source "$REPO/tb/efpga/common.sh"
 PRESET="${EFPGA_PRESET:-small}"
 [ -f "configs/efpga/$PRESET.csv" ] || { echo "TB FAIL reason=no_preset_$PRESET"; exit 1; }
-[ -z "${EFPGA_NETLIST:-}" ] || [ "$PRESET" = small ] \
-  || { echo "TB FAIL reason=the_macro_is_of_small_not_$PRESET"; exit 1; }
 DIFF="$REPO/build/efpga_diff"
 OBJ="$DIFF/obj"
 NAMES=()
@@ -48,11 +46,11 @@ rm -rf "$OBJ"
 mkdir -p "$OBJ"
 
 echo "### [1/4] generating the fabric $PRESET ..."
-# A netlist is of the fabric it was stitched from, build/efpga/small with the
-# three designs of efpga_generate (efpga_fabric checks it); the RTL needs the
-# preset alone.
+# A netlist is of the fabric it was stitched from, build/efpga/<preset> with
+# the designs of efpga_generate_for_macro (efpga_fabric checks it, and refuses a
+# macro of another preset); the RTL needs the preset alone.
 if [ -n "${EFPGA_NETLIST:-}" ]; then
-  efpga_generate > "$OBJ/fabric.log" 2>&1
+  efpga_generate_for_macro "$PRESET" > "$OBJ/fabric.log" 2>&1
 else
   OUT="$DIFF/fabric_$PRESET"
   efpga_gen --preset "configs/efpga/$PRESET.csv" --out "$OUT" > "$OBJ/fabric.log" 2>&1 && efpga_defs

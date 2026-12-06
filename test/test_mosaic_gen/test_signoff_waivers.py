@@ -205,7 +205,10 @@ def test_a_waived_run_passes_and_says_so(tmp_path):
         }),
         require_drc=True, require_lvs=True,
         require_timing=False, require_antenna=False,
-        waivers=waiver(),
+        # The run is judged on today's date, past which GOOD's review_by expired
+        # (2026-12-01): a waiver due tomorrow.
+        waivers=waiver(review_by=(datetime.date.today()
+                                  + datetime.timedelta(days=1)).isoformat()),
     )
     assert result.status is EvidenceStatus.PASS
     assert [r["metric"] for r in result.waived] == [

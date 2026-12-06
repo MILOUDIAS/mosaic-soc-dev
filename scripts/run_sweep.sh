@@ -76,6 +76,7 @@ STEPS=(
   "efpga_blocka|^### RESULT: EXIT SUCCESS.*, shell_regs.v loaded in the eFPGA and checked |MOSAIC_CFG=configs/mosaic_block_efpga.yaml EFPGA_DESIGN=tb/efpga/shell_regs.v tb/mosaic_soc/run_generic.sh"
   "efpga_synth|^SYNTH PASS preset=small |flow/librelane/scripts/efpga_synth.sh small"
   "efpga_netlist|^TB PASS netlist=small |tb/efpga/run_netlist.sh"
+  "efpga_netlist_medium|^TB PASS netlist=medium |EFPGA_PRESET=medium tb/efpga/run_netlist.sh"
   "efpga_diff_netlist|^TB PASS diff=small netlist=fabric |EFPGA_NETLIST=build/efpga_netlist/fabric tb/efpga/run_diff.sh"
   "efpga_block|^TB PASS block=mosaic_efpga |flow/librelane/scripts/efpga_block.sh build/efpga_netlist/fabric && flow/librelane/scripts/efpga_block_sta.sh build/efpga_netlist/fabric flow/librelane/experimental/final_efpga_block counter8_en bus_regs task_count && tb/efpga/run_block.sh build/efpga_netlist/fabric flow/librelane/experimental/final_efpga_block"
   "efpga_block_soc|^TB PASS block=mosaic_block_efpga |flow/librelane/scripts/efpga_harden.sh build/efpga_netlist/fabric block_efpga configs/mosaic_block_efpga.yaml"
@@ -108,6 +109,9 @@ STEPS=(
 # Steps too long for every sweep (a regex of whole names): they run only when
 # --only matches the whole name, not a part of it. efpga_netlist hardens the
 # fabric of small for GF180MCU and simulates its netlist, about 3.5 hours.
+# efpga_netlist_medium does it for medium, whose netlist is checked for its
+# wiring and for tiles byte-identical to small's: in Verilator, all of it
+# needs more than 20 GB.
 # efpga_block, after it, hardens the wrapper with that macro as one block, times
 # each design on it and simulates its netlist, about 1 hour. efpga_block_soc does
 # the same with Block A's SoC around the macro (configs/mosaic_block_efpga.yaml).
@@ -124,7 +128,7 @@ STEPS=(
 # 40 LUTs in a row, which needs more than four cycles, at its own; and its
 # control, task_count at 32 MHz (configs/mosaic_efpga_fast.yaml) asked to run at
 # four, must be refused on setup. About an hour.
-OPT_IN="efpga_netlist|efpga_diff_netlist|efpga_block|efpga_block_soc|efpga_chip|efpga_timed"
+OPT_IN="efpga_netlist|efpga_netlist_medium|efpga_diff_netlist|efpga_block|efpga_block_soc|efpga_chip|efpga_timed"
 opt_in() { printf '%s' "$1" | grep -qxE "$OPT_IN" && ! printf '%s' "$1" | grep -qxE "${ONLY:-^$}"; }
 
 if [ "$LIST_ONLY" = 1 ]; then

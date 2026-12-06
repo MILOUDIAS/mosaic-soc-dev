@@ -20,10 +20,16 @@
 #   - the skew of UserCLK across the fabric (reported, not judged: what it does
 #     depends on a design)
 #   - the configuration write: the latest FrameStrobe and FrameData at any
-#     configuration latch. The loader holds FrameData from the cycle before a
-#     strobe rises until the cycle after it falls (hw/efpga/mosaic_efpga.sv),
-#     so a write is safe while the latest strobe plus the latch's hold time is
-#     under EFPGA_STA_PERIOD ns (default 50, the 20 MHz of the synthesis)
+#     configuration latch. The loader (hw/efpga/mosaic_efpga.sv) holds
+#     FrameData from the cycle before a strobe rises until two edges after it
+#     falls: the strobes fall leaving L_HOLD, and FrameData moves at the
+#     earliest when the next frame's first data word is taken, after its
+#     header. So a write is safe while the latest strobe plus the latch's hold
+#     time is under two EFPGA_STA_PERIOD ns (default 50, the 20 MHz of the
+#     synthesis). Only a clear moves FrameData one edge after a fall, and it
+#     then strobes every latch to 0. The wrapper bench asserts both
+#     (tb/efpga/tb_mosaic_efpga.sv, `frame_hold`). Medium's strobe plus hold
+#     is 50.05 ns at max_ss_125C (2026-12-04), past one period.
 #
 # A design's own paths depend on its configuration: the switch matrices' loops
 # leave OpenSTA blind to them, since it cuts loops before it applies constants.
@@ -166,8 +172,9 @@ for log in sorted(out.glob("*_*.log")):
     rows.append((corner, count["slew"], count["cap"], count["fanout"], skew, data, strobe))
     if any(count.values()):
         errors.append(f"{corner}: {count['slew']} slew, {count['cap']} capacitance, {count['fanout']} fanout violations")
-    if strobe + hold >= period:
-        errors.append(f"{corner}: FrameStrobe {strobe} ns + hold {hold} ns is not under {period} ns")
+    # FrameData holds two periods after the strobes fall (the header above).
+    if strobe + hold >= 2 * period:
+        errors.append(f"{corner}: FrameStrobe {strobe} ns + hold {hold} ns is not under {2 * period:g} ns")
 (out / "summary.tsv").write_text("corner\tslew\tcap\tfanout\tuserclk_skew_ns\tframedata_ns\tframestrobe_ns\n"
                                  + "".join("\t".join(map(str, r)) + "\n" for r in rows))
 assert len(rows) == 9, f"{len(rows)} corner logs"

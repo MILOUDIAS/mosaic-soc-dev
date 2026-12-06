@@ -195,14 +195,32 @@ module tb_mosaic_efpga;
 
     // The configuration cells are latches, transparent while their strobe is
     // high: FrameData may not move from the cycle before a strobe rises until
-    // the cycle after it fell.
+    // the cycle after it fell. `frame_hold`: nor at the edge after that, the
+    // premise of the write check of flow/librelane/scripts/efpga_sta.sh,
+    // which allows a strobe two periods to reach its latches. Only a clear
+    // moves FrameData sooner, to 0, and then strobes every latch with it.
+    // ponytail: a frame write that lands on all-zero FrameData passes as a
+    // clear; a broken hold shows on every other frame.
     logic [FBPR*(ROWS+2)-1:0] frame_data_prev = '0;
-    logic strobe_prev = 1'b0;
+    logic strobe_prev = 1'b0, strobe_prev2 = 1'b0;
     always @(negedge clk) begin
         if ((strobe_prev || |dut.FrameSelect) && dut.FrameData !== frame_data_prev)
             fail("frame_data_moved_at_a_strobe");
+        if (strobe_prev2 && dut.FrameData !== frame_data_prev && dut.FrameData !== '0)
+            fail("frame_data_moved_after_a_strobe");
         frame_data_prev <= dut.FrameData;
         strobe_prev <= |dut.FrameSelect;
+        strobe_prev2 <= strobe_prev;
+    end
+    // The control `strobe_late`, from step 3: a frame's strobes fall one edge
+    // late, so FrameData moves at the edge after. A clear's are left as they
+    // are. Forced again after each edge: Icarus does not follow a forced
+    // expression's operands.
+    logic [MFPC*COLS-1:0] strobe_was = '0;
+    logic strobe_late = 1'b0;
+    always @(posedge clk) begin
+        strobe_was <= &dut.strobe_q ? '0 : dut.strobe_q;
+        if (strobe_late) #1 force dut.FrameSelect = dut.strobe_q | strobe_was;
     end
 
     // Above 1, what the fabric gets never moves on the edge of its own clock: the
@@ -812,6 +830,8 @@ module tb_mosaic_efpga;
         if ($test$plusargs("silent_run")) begin
         $display("[%0t] step 3", $time);
         // 3. A design that never acknowledges: the hard part answers for it.
+        // From here, so that the clears before are as the loader makes them.
+        strobe_late = fault == "strobe_late";
         load("silent");
         expect_status(CONFIGURED, "silent_not_configured");
         expect_isolated("configured_alone_connects");

@@ -20,6 +20,9 @@ passes only on each runner's verdict line, never on an exit code.
 ./mosaic efpga check my_design.v [other.v ...]
 ./mosaic efpga check my_design.v --preset medium
 ./mosaic efpga check my_design.v --macro build/efpga_netlist/fabric   # on the macro's netlist
+# medium's netlist needs more than 20 GB to build in Verilator (2026-12-06);
+# its tiles are small's, and `efpga macro --preset medium` checks its wiring.
+./mosaic efpga check my_design.v --preset medium --macro build/efpga_netlist/fabric_medium
 
 # The same proved: equal to its RTL on the fabric for every input in every
 # cycle, not for 2000 random ones (Yosys, ABC's pdr and dprove). Minutes.
@@ -37,7 +40,8 @@ passes only on each runner's verdict line, never on an exit code.
     --layout flow/librelane/experimental/final_mosaic_block_efpga
 
 # Physical, hours, a person runs them (MOSAIC_AGENT_TOOL=1 is refused):
-./mosaic efpga macro                                   # ~4.5 h: tiles, stitch, netlist benches
+./mosaic efpga macro                                   # ~4.5 h: tiles, stitch, timing, wiring, netlist benches
+./mosaic efpga macro --preset medium                   # ~3.5 h: tiles, stitch, timing, wiring
 ./mosaic efpga harden --config configs/mosaic_block_efpga.yaml          # block
 ./mosaic efpga harden --config configs/mosaic_block_efpga.yaml \
     --chip flow/librelane/slots/slot_1x1_efpga.yaml                     # chip, ~14 h

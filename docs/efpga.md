@@ -37,6 +37,11 @@ and passes only on each runner's verdict line
 ./mosaic efpga macro
 ./mosaic efpga harden --config configs/mosaic_block_efpga.yaml
 
+# The macro of medium, in build/efpga_netlist/fabric_medium: its top's wiring
+# is checked, and its tiles must be small's. check --preset medium --macro runs
+# your design on its netlist where Verilator has the memory (over 20 GB).
+./mosaic efpga macro --preset medium
+
 # Your design on that layout: timed first at nine corners, refused if it fails,
 # then run (Block A has no SRAM, so no --test).
 ./mosaic efpga run my_design.v --config configs/mosaic_block_efpga.yaml \
@@ -53,6 +58,17 @@ files. After a failure past the layout, `harden --resume` keeps the layout
 when none of these changed, refuses it otherwise and names what changed, and
 then times the designs and runs the netlist bench again. A layout made before
 2026-11-28 records none and cannot be resumed.
+`final_mosaic_block_efpga_irq` is the first layout with the design's
+interrupt and with the record: hardened on 2026-12-03 in 6 h 52 min (the
+layout 2.5 h, the rest timing and the netlist bench), resumed on 2026-12-04 in
+5 h 12 min. The resume checked the inputs in 22 s, kept the layout (its DEF,
+netlist and record unchanged), and passed the same checks again: timing 40 min,
+the bench's model 70 min, its two runs 3 h 20 min. Sources are compared by
+content, so a bundle generated again for the same RTL is the same layout's;
+`scripts/fusesoc-setup.sh` fixes Python's hash seed for that, because
+OpenTitan's `primgen` writes a primitive's parameters in the order of a set.
+Before the fix two setups of one bundle wrote `prim_flop_en.sv` differently,
+and the first resume of that layout refused it (`sources: 2 of 509 files`).
 `final_block_efpga` predates the record and holds the macro of 2026-10-31, not
 the one `efpga macro` builds now.
 
@@ -80,7 +96,7 @@ tasks through the TDU. The configuration key `soc.efpga` puts it in the SoC:
 | The shell, and the command from a user's Verilog to a simulation, which times the design on a hardened fabric | `efpga_gen.py --shell`; `EFPGA_DESIGN=<design>.v tb/mosaic_soc/run_fw.sh`, `EFPGA_MACRO`, `EFPGA_VIEWS`, `EFPGA_DIV`; `mosaic_efpga_design` in `tb/tools.sh` |
 | The firmware and the runner of the SoC test | `tb/mosaic_soc/prog_efpga/`, `tb/mosaic_soc/run_efpga.sh` |
 | The synthesis for GF180MCU | `flow/librelane/scripts/efpga_synth.sh`, `gf180_latch_map.v` |
-| The hardening for GF180MCU: every tile type of `small` and the stitched fabric macro, whose netlist the two benches simulate, and its static timing | `efpga_gen.py --harden` and `--stitch`, `nix develop .#fabric`; `EFPGA_NETLIST` of `tb/efpga/run.sh` and `run_wrapper.sh`; `tb/efpga/run_netlist.sh`; `flow/librelane/scripts/efpga_sta.sh` |
+| The hardening for GF180MCU: every tile type of `small` and the stitched fabric macro, whose netlist the two benches simulate, whose top's wiring matches the RTL's, and its static timing | `efpga_gen.py --harden` and `--stitch`, `nix develop .#fabric`; `EFPGA_NETLIST` of `tb/efpga/run.sh` and `run_wrapper.sh`; `tb/efpga/check_wiring.py`; `tb/efpga/run_netlist.sh`; `flow/librelane/scripts/efpga_sta.sh` |
 | The wrapper and the macro hardened as one block, its timing and its bench | `flow/librelane/scripts/efpga_block.sh`, `efpga_block_sta.sh`; `tb/efpga/run_block.sh`, `tb_efpga_block.sv` |
 | Block A's SoC with the fabric, its RTL test, and the same hardening, timing and bench with the macro in it | `configs/mosaic_block_efpga.yaml`, `flow/librelane/experimental/mosaic_block_efpga.sv`; `EFPGA_DESIGN` of `tb/mosaic_soc/run_generic.sh`; `efpga_block.sh` with a SoC configuration, `gen_filelist.py --efpga-macro`; `tb/efpga/run_soc_block.sh`, `tb_efpga_soc.sv` |
 | The same SoC with its own GF180MCU pad ring and a wafer.space 1x1 slot | `flow/librelane/experimental/mosaic_chip_efpga.sv`, `chip.sdc`, `pdn_chip.tcl`; `flow/librelane/slots/slot_1x1_efpga.yaml`; `EFPGA_CHIP` of `efpga_block.sh`; pad models in `tb/efpga/gf180_pads.sv` |
@@ -868,7 +884,8 @@ expected result, under `run_case`'s rules ([The fabric alone](#the-fabric-alone)
 `EFPGA_PRESET=medium` (`--preset medium`) checks on the 8x8 fabric, and
 `EFPGA_NETLIST=build/efpga_netlist/fabric` (`--macro`) on the hardened fabric's
 netlist, in Verilator only and at one seed (`DIFF_SEEDS`; sweep step
-`efpga_diff_netlist`, run only when named).
+`efpga_diff_netlist`, run only when named). On medium's netlist Verilator needs
+more than 20 GB to build the bench ([Hardening for GF180MCU](#hardening-for-gf180mcu)).
 
 The examples are the three designs of `tb/efpga/` bound by the shell
 (`shell_regs`, `task_count`, `long_chain`) and three written for this check:
@@ -1021,6 +1038,7 @@ must end with the failure named for it:
 | every frame check forced to match | `check_bit_not_compared` |
 | every tag word forced to match | `load_over_a_design` |
 | the pulse of an unload suppressed | `unload_without_flush` |
+| a frame's strobes falling one cycle late, from the counter's load on | `frame_data_moved_after_a_strobe` |
 | the tag forced to 0 around each reset | `warm_reset_cleared` |
 | one copy of the check forced to 0 around each reset, each copy in its own run | `warm_reset_cleared` |
 | `bus_regs` where the design without a tag is expected | `untagged_design_accepted` |
@@ -1030,7 +1048,11 @@ must end with the failure named for it:
 | the slot's sleep forced on | `slot_asleep_with_a_task` |
 
 The bench also checks at every cycle that `FrameData` does not move from the
-cycle before a strobe rises until the cycle after it fell.
+cycle before a strobe rises until the cycle after it fell, nor at the edge
+after that unless a clear sets it to 0 (`frame_hold`, since 2026-12-05): the
+two periods the [write check](#hardening-for-gf180mcu) of `efpga_sta.sh`
+allows a strobe. The bench writes a word in every cycle the loader takes
+one, so the next frame's first data word comes at that edge.
 
 How much the bench would notice was measured with mutants: copies of the
 wrapper with one fault each, run in Icarus through the runs that must
@@ -1056,6 +1078,8 @@ of the sweep.
   one cycle early at the end of a clear, the error bit set while the clear
   runs, a read of `BITSTREAM` held while the loader steps, the strobes held
   one cycle longer, and read data taken a cycle after the acknowledge.
+  The strobes held one cycle longer have been caught since 2026-12-05,
+  by `frame_hold`; its control is that fault, forced from the bench.
 - 2026-10-21, the worker slot: 16 mutants of the task logic, written in a
   review and run through the `task` run. The first bench caught 7; four
   cases were added (a park in the cycle of a granted pop and while a task
@@ -1373,8 +1397,37 @@ repaired tiles below, it passed in 3.7 hours (13,218 s), 1.5 GB at most. That
 run came before the fabric's clock stage. With the stage, the same day, the
 wrapper bench alone passed on that netlist: 34 runs in Verilator in 3.3 hours
 (11,834 s), and all 6,696 latches of each bench design read back as their
-timing assumes. `run_netlist.sh` as it now stands has not run from start to
-end; its timing stage was run apart, with `efpga_sta.sh`.
+timing assumes. `run_netlist.sh` as it now stands, through `./mosaic efpga
+macro`, ran from start to end on 2026-12-03 and passed in 5 hours (17,835 s):
+timing at nine corners (UserCLK skew 16.96 ns, FrameStrobe 24.62 ns), the
+fabric bench in 8 runs and the wrapper bench in 34. The macro's DEF, LEF and
+netlist are those of the macro of 2026-11-23, so a layout hardened with that
+one still holds it; only the GDS differs.
+
+Since 2026-12-06 `run_netlist.sh` checks the wiring of the netlist's top on
+every preset, before the benches. `tb/efpga/check_wiring.py` has Yosys read
+FABulous's `eFPGA.v` and the macro's `eFPGA.nl.v`, each tile a black box with
+the ports of its netlist, and requires each net to join the same tile pins, top
+ports and constants in both. The top holds no logic, and the check refuses one
+that does. Its control swaps two pins and must find them; a copy of medium's
+netlist with two of its 32,641 pins swapped by hand failed, with both nets
+named. It takes 3.6 s on `medium` (78 instances, 16,317 nets) and 2.3 s on
+`small` (22, 3,973).
+
+On a preset other than `small`, nothing simulates the whole netlist. Building
+medium's for `run_diff.sh`, Verilator was stopped for low memory twice, at
+19.5 GB on 2026-12-05 and at 19.9 GB on 2026-12-06, where small's needs
+1.3 GB: some pass of Verilator grows faster than the design, and which one is
+not measured. Medium's seven tile netlists are byte-identical to small's, which
+the two benches simulate. So `run_netlist.sh` requires that of another preset
+(`tiles_as_small`), and the wiring check covers the rest, its top. Building
+each tile type once, as Verilator's `hier_block`, does not work: it built
+small's netlist in 0.35 GB, but five of seven designs then differed from their
+RTL from cycle 4. `UserCLK` passes up each column through a buffer in each
+tile, and across blocks Verilator updates a tile's flip-flops before the tile
+above sees the edge. Medium's macro passed on 2026-12-06: `TB PASS
+netlist=medium tiles=7 sta=9_corners designs=2 benches=wiring,tiles_as_small`,
+with step 4 on the macro of 2026-12-04 after its timing on 2026-12-05.
 
 FABulous's tile and fabric macro flows check no timing. They have no static
 timing step: LibreLane's setup, hold, slew and capacitance checkers run in
@@ -1430,10 +1483,16 @@ pessimistic for delay. It checks only what holds for every configuration:
 
 - max slew, capacitance and fanout, against the library's limits;
 - the skew of `UserCLK`, reported but not judged;
-- the configuration write: the latest strobe at any of the 6,696 latches, plus
-  the latch's hold time, must be under the loader's period (default 50 ns, the
-  20 MHz of the [synthesis](#synthesis)). The loader holds `FrameData` from the
-  cycle before a strobe rises until the cycle after it falls.
+- the configuration write: the latest strobe at any of the latches (6,696 on
+  `small`), plus the latch's hold time, must be under two of the loader's
+  periods (default 50 ns, the 20 MHz of the [synthesis](#synthesis)). The
+  loader holds `FrameData` from the cycle before a strobe rises until two
+  edges after it falls: the strobes fall as it leaves `L_HOLD`, and the next
+  frame's header comes before its first data word. Only a clear moves
+  `FrameData` one edge after a fall, to 0, and it then strobes every latch.
+  The wrapper bench asserts this hold, with a control whose strobes fall one
+  edge late (`strobe_late`). Until 2026-12-05 the check allowed one period,
+  which `medium` missed by 0.05 ns at ss with max wires (below).
 
 A design's own paths depend on its configuration. To break the switch
 matrices' loops, OpenSTA disables 18,627 timing arcs, so it does not see
@@ -1460,8 +1519,15 @@ violation at any of the nine corners. The table gives both.
   up to 17.0 ns apart across the fabric at ss, more than before the repair
   ([Timing of a design](#timing-of-a-design)).
 - **The configuration write passes.** At ss the latest strobe arrives at
-  24.6 ns, plus a 1.1 ns hold: under 50 ns. A loader clock above about 38 MHz
-  would not be safe.
+  24.6 ns, plus a 1.1 ns hold: under one period of 50 ns, and so under two.
+  A loader clock above about 77 MHz would not be safe.
+- **`medium` doubles the delays** (2026-12-04, nine corners in 1 h 52 min,
+  each OpenSTA process about 9.2 GB). The strobes pass up columns of eight
+  tiles instead of four: at ss with max wires the latest strobe arrives at
+  48.9 ns, `UserCLK` skew is 34.7 ns, and 33,104 latches are checked. With
+  the 1.1 ns hold that is 50.05 ns, under two periods; slew, capacitance and
+  fanout are clean at every corner. Under the corrected check, on 2026-12-05,
+  the same numbers give **STA PASS** (nine corners in 1 h 54 min).
 
 ### Timing of a design
 
@@ -1566,8 +1632,12 @@ out: +95.11 at one cycle in four, 104.9 ns, since 2026-11-07):
   about 4.5 ns of skew instead of 17.0 at ss, 8.7 ns of latency instead of 18.2,
   and hold of +0.36 ns at worst on `bus_regs` on every edge, but no better setup.
   With the window off the edge it is not needed: the SoC's period is well over the
-  latency. The 8 rows of `medium` would have about 35 ns at ss (extrapolated),
-  which a 50 ns period still covers, and hold between its flops is untested.
+  latency. The 8 rows of `medium` have 34.7 ns of skew at ss, which a 50 ns
+  period still covers. Hold between its flops passes: on medium's macro on
+  2026-12-05, at one cycle in four, `task_count` has hold +4.70 ns and setup
+  +40.18 ns (least N 4, shortest fabric clock 159.8 ns), and `shell_regs`
+  (33 flops) +4.63 ns and +62.59 ns (least N 3, 137.4 ns). The two designs
+  took 25 minutes after the fabric's nine corners.
 
 Each design's numbers hold for its own placement: nextpnr knows none of this, and
 another design can fail. So the one-command flow runs this check on each user
