@@ -395,7 +395,8 @@ EFPGA_TEST=my_test.c ./mosaic flow-runner run tb-soc-fw --config
 configs/mosaic_efpga_demo.yaml`. The example is `tb/efpga/shell_regs.v`, one
 register written byte by byte, on the bus and on the pads, which it reads
 back on word 1, and its check `tb/efpga/shell_regs_test.c`: the register's
-reset value, a word, a byte, every data line each way; the pads read 0 before
+reset value, a word, each byte and each halfword alone, written and read back
+with the rest of the word unchanged, every data line each way; the pads read 0 before
 firmware gives them to the fabric, carry the register's low byte once given,
 and read 0 again once given back, four of them first; and no request left
 unanswered.
@@ -2217,7 +2218,13 @@ run ([reproducing.md](reproducing.md#checking-a-machine)).
 - **What the wrapper's tests do not check.** One fabric, four designs, two
   cores: the load is run by a cv32e20, from SRAM by the test firmware and
   from flash by the production firmware, and by SERV from flash. Only `shell_regs`, the
-  third design, uses the byte enables, and its check writes one byte.
+  third design, uses the byte enables. Its check writes and reads each byte
+  and each halfword alone, with a cv32e20 on each of the three buses, with
+  SERV, and on both presets (since 2026-12-07). A copy of `shell_regs` with
+  its byte enables 0 and 1 swapped, which the check before could not see
+  (it wrote byte 2 alone), ends at check 3; measured once on 2026-12-07, on
+  the cv32e20 and the OBI bus, and not part of the sweep. No design uses the byte
+  enables of a read: `shell_regs` answers one with its whole word.
   Address bits 9 to 3 are checked where they enter the fabric and are used by
   no design. The watchdog is tested at 512
   cycles, not at its default. The wrapper is reset in the middle of a load,

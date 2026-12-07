@@ -21,12 +21,27 @@
 uint32_t efpga_test(void) {
     volatile uint32_t *const reg = (volatile uint32_t *)(uintptr_t)MOSAIC_EFPGA_WINDOW_BASE;
     volatile uint8_t *const bytes = (volatile uint8_t *)(uintptr_t)MOSAIC_EFPGA_WINDOW_BASE;
+    volatile uint16_t *const halves = (volatile uint16_t *)(uintptr_t)MOSAIC_EFPGA_WINDOW_BASE;
 
     if (*reg != 0u) return 1;  // the user reset of the connection cleared it
     *reg = 0x12345678u;
     if (*reg != 0x12345678u) return 2;
-    bytes[2] = 0xABu;  // one byte enable
-    if (*reg != 0x12AB5678u) return 3;
+    // Each byte and each halfword alone, written and read back: every byte
+    // enable and every lane of the bus, from the core to the design.
+    for (uint32_t k = 0u; k < 4u; k++) {
+        const uint32_t v = 0xC0u | k, shift = 8u * k;
+        *reg = 0x12345678u;
+        bytes[k] = (uint8_t)v;
+        if (*reg != ((0x12345678u & ~(0xFFu << shift)) | v << shift)) return 3;
+        if (bytes[k] != v) return 12;
+    }
+    for (uint32_t k = 0u; k < 2u; k++) {
+        const uint32_t v = 0xBEE0u | k, shift = 16u * k;
+        *reg = 0x12345678u;
+        halves[k] = (uint16_t)v;
+        if (*reg != ((0x12345678u & ~(0xFFFFu << shift)) | v << shift)) return 13;
+        if (halves[k] != v) return 14;
+    }
     for (uint32_t bit = 1u; bit != 0u; bit <<= 1) {  // every data line, each way
         *reg = bit;
         if (*reg != bit) return 4;
