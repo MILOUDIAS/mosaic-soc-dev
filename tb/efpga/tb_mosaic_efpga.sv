@@ -9,8 +9,9 @@
 // +silent_run loads the design that never acknowledges, and unloads it after
 // it ran. +task_run loads task_count and gives it tasks as the TDU would, the
 // bench in the TDU's place on the worker slot. A run without either loads the design with two registers, keeps it
-// through a reset after it ran, and replaces it with the other design and
-// back (step 6). Only an unload removes a design that has run: clearing one
+// through a reset after it ran and through resets in its unload, and replaces
+// it with the other design and back (step 6); then resets it at each cycle of
+// the clear that ends its unload (step 7). Only an unload removes a design that has run: clearing one
 // can make the fabric oscillate (docs/efpga.md). A stream that was refused,
 // cut short or never connected is cleared many times.
 //
@@ -137,6 +138,12 @@ module tb_mosaic_efpga;
     int latency, words, total, mark, cycle = 0, fabric_edges = 0, clears = 0;
     int frames = 0, flushes = 0;
     int cut_at[4] = '{1, 2, 7, 203};  // words of an unload: after the sync, the tag, before a check, in a frame
+    // Words of the unload of bus_regs before a reset: all but the CRC (-1),
+    // then up to the check word of frame 52, 12 and 8, so that the reset
+    // meets the strobes of that frame: in the second part, its first frame,
+    // and in the first part, which run_wrapper.sh checks is 12 frames.
+    int reset_at[4] = '{-1, 320, 80, 56};
+    int kept, gone;
     logic [15:0] regs_tag, silent_tag;
 
     task automatic fail(input string reason);
@@ -150,6 +157,18 @@ module tb_mosaic_efpga;
     always @(negedge clk) if (&dut.FrameSelect && dut.FrameData === '0) clears++;
     // The strobes of one frame: some strobe lines high, not all.
     always @(negedge clk) if (|dut.FrameSelect && !(&dut.FrameSelect)) frames++;
+
+    // A design has run from the first edge of the fabric's clock while it is
+    // configured and connected until the pulse of its unload, which puts every flip-flop at
+    // 0. Clearing it can make the fabric oscillate, which stops a simulator
+    // with no reason (docs/efpga.md, Limits), even with every frame of its
+    // unload in: the loader must never start that clear, and the bench names
+    // it the cycle before the strobes would rise (load_q 1 is L_CLR1).
+    logic ran = 1'b0;
+    always @(posedge dut.CLK)
+        if (dut.fab_en && dut.configured_q) ran = 1'b1;
+        else if (dut.flush) ran = 1'b0;
+    always @(negedge clk) if (ran && dut.load_q == 4'd1) fail("clear_of_a_design_that_ran");
 
     // The fabric's clock runs while it is cut off only for the pulse of a
     // clear, after every latch took 0 and the strobes fell, one per clear, and
@@ -176,10 +195,13 @@ module tb_mosaic_efpga;
         if (irq === 1'b1) irq_seen <= 1'b1;
     end
 
-    // A reset that does not see the tag the latches hold, or its check. Not
-    // forced from the initial block: it has to follow every reset.
+    // A reset that does not see the tag the latches hold, or its check, or
+    // only in an unload. Not forced from the initial block: it has to follow
+    // every reset.
+    logic unloading = 1'b0;
+    always @(posedge clk) unloading <= dut.unload_q;
     always @(negedge rst_n)
-        if (fault == "reset_forgets") begin
+        if (fault == "reset_forgets" || fault == "unload_reset_forgets" && unloading) begin
             force dut.tag = '0;
             repeat (8) @(negedge clk);
             release dut.tag;
@@ -261,6 +283,29 @@ module tb_mosaic_efpga;
             if (edge_id !== task_want) fail("task_id_pins");
         end
 
+    // Read data is taken in the cycle the hard part first sees `ack` high, and
+    // in no other. bus_regs holds its read data steady, so from that edge until
+    // the fabric's next one the bench turns the read data the fabric shows to
+    // its complement: an answer that carries it was taken late.
+    logic [31:0] late_value = '0;
+    logic late_armed = 1'b0;
+    always @(posedge dut.ack_q) begin
+        #1 late_value = ~dut.rdata_x;
+        late_armed = 1'b1;
+        force dut.rdata_x = late_value;
+        repeat (DIV) @(posedge clk);
+        #1 release dut.rdata_x;
+    end
+    // The control `rdata_late`: the answer takes the read data of the edge
+    // after the acknowledge, as a hard part one cycle late would.
+    wire rvalid = obi_rsp.rvalid;
+    always @(posedge rvalid)
+        if (fault == "rdata_late" && dut.ack_q) begin
+            #1 force dut.resp_q = dut.rdata_q;
+            @(posedge clk);
+            #1 release dut.resp_q;
+        end
+
     // A task_done left high from before, as the slot samples it. Not forced
     // from a task: Icarus refuses a force in an automatic scope.
     logic done_probe = 1'b0;
@@ -324,6 +369,7 @@ module tb_mosaic_efpga;
         logic [31:0] ctl;
         ctl = {17'b0, addr[9:2], be, ~control[1], we, 1'b1};
         for (int g = 0; g < 4; g++) east_want[16*g+:16] = {ctl[8*g+:8], wdata[8*g+:8]};
+        late_armed = 1'b0;
         obi_req.req = 1'b1;
         obi_req.we = we;
         obi_req.be = be;
@@ -343,6 +389,7 @@ module tb_mosaic_efpga;
             @(negedge clk);
         end
         rdata = obi_rsp.rdata;
+        if (late_armed && rdata === late_value) fail("read_data_taken_late");
         // With the answer, the design's `valid` is low again: at once, or at the
         // edge after the next pulse of its clock.
         if (DIV == 1 && dut.RAM2FAB_D_I[8] !== 1'b0) fail("valid_held_after_the_answer");
@@ -1276,6 +1323,14 @@ module tb_mosaic_efpga;
         expect_status(E_CRC, "damaged_unload_accepted");
         if (frames != mark + 40) fail("damaged_unload_frames");
         expect_tag(regs_tag, "damaged_unload_accepted");
+        // A reset in the middle of the unload, with a frame's strobes high:
+        // the tag is still in the latches, so the reset keeps the design, cut
+        // off, and its unload goes in again from the start.
+        peek("regs_unload", 0, rdata, total);
+        foreach (reset_at[i]) begin
+            load("regs_unload", reset_at[i] < 0 ? total - 1 : reset_at[i]);
+            reset_and_keep(regs_tag, "reset_in_an_unload_cleared");
+        end
         unload("regs_unload");
         // Right after an unload, a stray word is given up and cleared like
         // any other: the loader no longer takes a stream as an unload.
@@ -1322,6 +1377,38 @@ module tb_mosaic_efpga;
         user_access(1'b1, 10'h0, 32'h1234_5678);
         user_read(10'h0, 32'h1234_5678, "reload_readback");
         expect_status(CONFIGURED, "unexpected_timeout");
+
+        $display("[%0t] step 7", $time);
+        // 7. A reset in the clear that ends an unload, one cycle later each
+        // time from the CRC on. While the tag is in the latches the reset
+        // keeps the design, cut off, for its unload to go in again; once the
+        // clear has written them, the reset clears again. Both must happen,
+        // and bus_regs, loaded again after each, starts from 0.
+        kept = 0;
+        gone = 0;
+        for (int k = 0; k < 6; k++) begin
+            user_access(1'b1, 10'h0, 32'h5EED_0000 | 32'(k));  // it runs before each unload
+            mark = clears;
+            load("regs_unload", total);
+            repeat (k) @(negedge clk);
+            #1 rst_n = 1'b0;
+            control = 2'b11;
+            repeat (2) @(negedge clk);
+            rst_n = 1'b1;
+            repeat (6) @(negedge clk);
+            expect_status(IDLE, "reset_in_the_clear_of_an_unload");
+            reg_access(1'b0, TAG, '0, rdata);
+            if (rdata === {16'b0, regs_tag} && clears == mark) begin
+                kept++;
+                unload("regs_unload");
+            end else if (rdata === '0 && clears > mark) gone++;
+            else fail("reset_in_the_clear_of_an_unload");
+            load("regs");
+            expect_status(CONFIGURED, "reload_after_a_reset_in_an_unload");
+            set_control(2'b00);
+            user_read(10'h0, '0, "reload_not_from_zero");
+        end
+        if (kept == 0 || gone == 0) fail("reset_sweep_missed_the_clear");
 
         $display("TB PASS design=regs words=%0d fault=%0s", words, fault);
         $finish;

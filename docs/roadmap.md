@@ -89,8 +89,9 @@ does not exist.
   in a wafer.space 1x1 slot, passed physical signoff on its third layout on
   2026-11-14, including KLayout's antenna and density decks. Its four designs
   meet timing on that layout, and its netlist bench passes
-  ([efpga.md](efpga.md#the-chip-with-its-pad-ring)). Left: harden `medium`, and
-  extend the measured design and workload coverage.
+  ([efpga.md](efpga.md#the-chip-with-its-pad-ring)). The macro of `medium` was
+  hardened on 2026-12-04 and passed timing at nine corners on 2026-12-05; no
+  block or chip contains it. Left: extend the measured design and workload coverage.
 
 Open: which presets are offered, and the technology, GF180MCU or another.
 

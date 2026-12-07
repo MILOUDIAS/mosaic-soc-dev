@@ -998,8 +998,8 @@ What it does not cover:
 
 `tb/efpga/run_wrapper.sh` builds `tb_mosaic_efpga.sv` around the wrapper with
 both simulators. The bench is the bus master on both ports and writes the
-streams to `BITSTREAM`, and the TDU on the worker slot. Each simulator makes 34
-runs. Thirty, three that must pass and 27 negative controls, have the fabric's
+streams to `BITSTREAM`, and the TDU on the worker slot. Each simulator makes 37
+runs. Thirty-three, three that must pass and 30 negative controls, have the fabric's
 clock on every cycle (`FABRIC_DIV` 1), where every latency they check is exact.
 Four have it at the reset value, one cycle in four: the three designs must pass
 with their latencies as bounds, `CLKDIV` must read its reset value, drop a write
@@ -1013,7 +1013,7 @@ more and all 6,696 latches are read back, against what its
 |---|---|
 | `silent` | Out of reset the loader has cleared the fabric once, nothing is configured, the fabric is cut off whatever `CONTROL` says, and a request is answered in one cycle with `blocked`. A flag is cleared by a 1 in its own bit and not by a 1 in any other bit of `STATUS` (a `clear` or a reset drops both), and stays set when it is set in the cycle of that write. A write of fewer than four bytes and a write to `TAG` change nothing, and `TAG` reads 0. `counter8_en`, which never acknowledges, is blocked while it is isolated; connected, a read and a write are answered with `timeout` 257 cycles after the grant, where a blocked request is answered one cycle after it. The counter drives the pads for 300 cycles and matches its RTL, every pad input reaches the fabric, and every pad passes on a value forced at the fabric's outputs. A request cut off in the last cycle of the timeout ends by `timeout`, one cut off a cycle earlier by the cut-off, `blocked`. `isolate`, set while a request is open, puts every line to the design at 0, an acknowledge is no longer heard, and the request ends at once, `blocked`; connected again, the design does not see it. `TAG` names the counter, and its unload removes it after it has run: one clock pulse after the last frame, one clear, then `STATUS`, `CONTROL` and `TAG` as after `clear` |
 | `task` | `task_count`, a design with the task ports alone, as a worker of a model of the TDU that holds one descriptor at the head of its queue. Without a design a task is taken and cut at once. Loaded and connected, two tasks end with the result the design computes, each on the east edge until its end and named in `TASK`, the slot asleep after each with `task_valid` low. A wake with an empty queue puts the slot back to sleep with `TASK` unchanged. A pop held back keeps the slot awake, and a park then puts it to sleep with nothing taken. A `task_done` still high when a task is taken keeps `task_valid` low until it falls, and the task then runs. A task the design never ends runs for 50 cycles and is parked: `cut`, `0xFAB0_0BAD`, `task_valid` low, the flag cleared by a 1 in its own bit only. A task in the cycle its pop is granted, parked: taken and cut, never on the edge. A `task_done` still high when a task is taken (forced at the slot) keeps `task_valid` low; parked then, the task is cut without reaching the design; given again, it runs once the done falls. A task cut off by `isolate` while it runs, and one given while isolated, are cut; the second never reaches the fabric, and a wake with an empty queue while isolated sets no `cut`. A pop granted in the first cycle after the fabric is connected, with `task_done` forced high at the fabric's output, keeps `task_valid` low until it falls. Connected again without the user reset the design's count goes on. Its unload removes it, and a task is cut again. Throughout, `task_id` on the east edge is that of the task given whenever `task_valid` is high, and the interrupt stays 0: `task_count` has no `irq`, which the shell holds low |
-| `regs` | Every bit of a frame's check word is compared, and the frame is written only when it matches; every bit of the CRC word is compared; a word one bit away from the sync word starts no frame, so the loader keeps waiting for the sync word and does not look at a header for a missing column after it; and each of the 28 columns the fabric does not have is refused. A `clear` and a reset while the strobes of a frame are high, and a `clear` in the middle of a frame, leave the loader idle and `FrameData` still while the strobes fall; a word written while the loader clears waits and is taken. The loader refuses a stream with a flipped bit (cause 3), one without the frame of the last strobe line and one without that of the first (2), one for the first column the fabric does not have (1), three that are cut short: after the sync word, in a frame and before the CRC word, and a word that is not the sync word, alone (4). The flipped bit is refused at the check word of its frame, which never reaches the latches. `isolate` is clear all the while: each time the loader clears the fabric once, with one clock pulse after the strobes fell, the fabric stays cut off, and a word written afterwards starts nothing. The watchdog fires exactly `LOAD_TIMEOUT` cycles after the last word of a stream cut short, only a word of the stream restarts it, and an idle loader has none. `bus_regs`, configured and never connected, is cleared, leaves no tag behind, is loaded again, kept through a reset, and unloaded. A design whose tag is 0 (with the check of 0), one whose check does not match its tag, and `bus_regs` with any one of the 32 latches of its check wrong are refused (5); a stream with its tag and a wrong check, whole but for its end word and CRC, and a stream cut before its last pass, are cleared by a reset. Then `bus_regs` is loaded once more with `isolate` clear by a writer whose word after a pause comes as late as the watchdog allows: nothing reaches the fabric before the CRC has matched. Then, with `bus_regs`: the reset value of a register, a walking one and a walking zero through all 32 data lines, every line of the east edge checked during every request, the lines of the address and of the byte enables one at a time, the answer to a write, which carries the value the design shows as it acknowledges, the second register and the address line, an acknowledge in the cycle the fabric is cut off (the answer, with no flag), an acknowledge left high while the fabric was cut off (not taken for the answer to the first request after it is connected), an acknowledge that never falls, a request cut off while it waits for such an acknowledge, by a pulse of `isolate` one cycle long, one that falls in the last cycle of the timeout and one after 100 cycles, one that rises in the last cycle, a word written after configuration, the user reset, and `isolate` at the end. Then `bus_regs`, which has run, is kept through a reset: no clear, `STATUS` 0, `TAG` naming it, a request blocked. A load stream, the unload of the counter, and the tag word with each of its 32 bits flipped are refused at their second word (cause 5), with no frame written. Its own unload is refused when it is cut short after the sync word, after the tag word, before a check word and in a frame (4), with a frame for a column that is not there (1), with a wrong CRC (3), without its last frame (2), and with a flipped bit in its 41st frame (3), at that frame's check word and after its first 40 frames: each time the design stays, cut off, with its tag, and nothing clears it. Its whole unload then removes it, with exactly two clock pulses; a stray word written right after is given up by the watchdog and cleared. The counter is loaded in its place, answers by `timeout`, and counts to exactly 50 on the pads; a request open when its unload's sync word comes is answered at once, and the unload drops the `blocked` it leaves and the `timeout` of the request before; right after that unload, a load without a frame is refused for its coverage. `bus_regs` comes back, reads 0 before its user reset and its reset value after it, and takes a new value. Throughout every run, no frame goes into a connected fabric, and the interrupt is 0 in every cycle after one in which the fabric was not connected |
+| `regs` | Every bit of a frame's check word is compared, and the frame is written only when it matches; every bit of the CRC word is compared; a word one bit away from the sync word starts no frame, so the loader keeps waiting for the sync word and does not look at a header for a missing column after it; and each of the 28 columns the fabric does not have is refused. A `clear` and a reset while the strobes of a frame are high, and a `clear` in the middle of a frame, leave the loader idle and `FrameData` still while the strobes fall; a word written while the loader clears waits and is taken. The loader refuses a stream with a flipped bit (cause 3), one without the frame of the last strobe line and one without that of the first (2), one for the first column the fabric does not have (1), three that are cut short: after the sync word, in a frame and before the CRC word, and a word that is not the sync word, alone (4). The flipped bit is refused at the check word of its frame, which never reaches the latches. `isolate` is clear all the while: each time the loader clears the fabric once, with one clock pulse after the strobes fell, the fabric stays cut off, and a word written afterwards starts nothing. The watchdog fires exactly `LOAD_TIMEOUT` cycles after the last word of a stream cut short, only a word of the stream restarts it, and an idle loader has none. `bus_regs`, configured and never connected, is cleared, leaves no tag behind, is loaded again, kept through a reset, and unloaded. A design whose tag is 0 (with the check of 0), one whose check does not match its tag, and `bus_regs` with any one of the 32 latches of its check wrong are refused (5); a stream with its tag and a wrong check, whole but for its end word and CRC, and a stream cut before its last pass, are cleared by a reset. Then `bus_regs` is loaded once more with `isolate` clear by a writer whose word after a pause comes as late as the watchdog allows: nothing reaches the fabric before the CRC has matched. Then, with `bus_regs`: the reset value of a register, a walking one and a walking zero through all 32 data lines, every line of the east edge checked during every request, the lines of the address and of the byte enables one at a time, the answer to a write, which carries the value the design shows as it acknowledges, the second register and the address line, an acknowledge in the cycle the fabric is cut off (the answer, with no flag), an acknowledge left high while the fabric was cut off (not taken for the answer to the first request after it is connected), an acknowledge that never falls, a request cut off while it waits for such an acknowledge, by a pulse of `isolate` one cycle long, one that falls in the last cycle of the timeout and one after 100 cycles, one that rises in the last cycle, a word written after configuration, the user reset, and `isolate` at the end. Then `bus_regs`, which has run, is kept through a reset: no clear, `STATUS` 0, `TAG` naming it, a request blocked. A load stream, the unload of the counter, and the tag word with each of its 32 bits flipped are refused at their second word (cause 5), with no frame written. Its own unload is refused when it is cut short after the sync word, after the tag word, before a check word and in a frame (4), with a frame for a column that is not there (1), with a wrong CRC (3), without its last frame (2), and with a flipped bit in its 41st frame (3), at that frame's check word and after its first 40 frames: each time the design stays, cut off, with its tag, and nothing clears it. A reset in the middle of its unload keeps it the same way, with no clear: with all but the CRC in, and with the strobes of its 53rd, 13th and 9th frame high, in the second part and its first frame and in the first part; the unload goes in again from its start each time. Its whole unload then removes it, with exactly two clock pulses; a stray word written right after is given up by the watchdog and cleared. The counter is loaded in its place, answers by `timeout`, and counts to exactly 50 on the pads; a request open when its unload's sync word comes is answered at once, and the unload drops the `blocked` it leaves and the `timeout` of the request before; right after that unload, a load without a frame is refused for its coverage. `bus_regs` comes back, reads 0 before its user reset and its reset value after it, and takes a new value. Then it runs, its whole unload goes in, and a reset comes 0 to 5 cycles after the CRC, one run of the design for each: in the first three the tag is still in the latches, the reset keeps the design and its unload removes it; in the last three the clear has written the latches and the reset clears again, with `STATUS` 0 and `TAG` 0. Both outcomes must occur, and `bus_regs` loaded after each reads 0. Throughout every run, no frame goes into a connected fabric, and the interrupt is 0 in every cycle after one in which the fabric was not connected |
 
 A control puts a stream in the wrong role, makes the bench send a whole
 stream where it would cut one short, or forces a fault into the wrapper, and
@@ -1041,6 +1041,8 @@ must end with the failure named for it:
 | a frame's strobes falling one cycle late, from the counter's load on | `frame_data_moved_after_a_strobe` |
 | the tag forced to 0 around each reset | `warm_reset_cleared` |
 | one copy of the check forced to 0 around each reset, each copy in its own run | `warm_reset_cleared` |
+| the tag forced to 0 around a reset in an unload | `clear_of_a_design_that_ran` |
+| the answer given the read data of the edge after the acknowledge | `read_data_taken_late` |
 | `bus_regs` where the design without a tag is expected | `untagged_design_accepted` |
 | the TDU's park pulse forced low | `park_ignored` |
 | the cut of a task forced off | `task_without_a_design` |
@@ -1053,6 +1055,20 @@ after that unless a clear sets it to 0 (`frame_hold`, since 2026-12-05): the
 two periods the [write check](#hardening-for-gf180mcu) of `efpga_sta.sh`
 allows a strobe. The bench writes a word in every cycle the loader takes
 one, so the next frame's first data word comes at that edge.
+
+Since 2026-12-06 it also checks two more things in every run. The loader
+never starts a clear while a design that has run is in the latches, from the
+fabric's first clock edge while configured and connected until the pulse of
+its unload: the
+bench names it in the cycle before the strobes would rise, where the clear
+itself could make the fabric oscillate and stop the simulator with no
+reason. A clear after every frame of the unload but before its pulse does
+that: the first version of the control above, without this check, hung
+Icarus and ended Verilator with `DIDNOTCONVERGE`. And read data is taken in
+the cycle the hard part first sees `ack` high and in no other: from that
+edge until the fabric's next one, the bench turns the read data the fabric
+shows to its complement, which an answer taken a cycle late would carry,
+since `bus_regs` holds its read data steady.
 
 How much the bench would notice was measured with mutants: copies of the
 wrapper with one fault each, run in Icarus through the runs that must
@@ -1079,7 +1095,9 @@ of the sweep.
   runs, a read of `BITSTREAM` held while the loader steps, the strobes held
   one cycle longer, and read data taken a cycle after the acknowledge.
   The strobes held one cycle longer have been caught since 2026-12-05,
-  by `frame_hold`; its control is that fault, forced from the bench.
+  by `frame_hold`, and read data taken a cycle after the acknowledge since
+  2026-12-06, by the probe of the read data; the control of each is that
+  fault, forced from the bench.
 - 2026-10-21, the worker slot: 16 mutants of the task logic, written in a
   review and run through the `task` run. The first bench caught 7; four
   cases were added (a park in the cycle of a granted pop and while a task
@@ -2107,9 +2125,10 @@ run ([reproducing.md](reproducing.md#checking-a-machine)).
   have been accepted or refused; a reset before a refused stream is cleared
   keeps it when it was complete (refused for its coverage or its CRC): its
   unload or `clear` removes it, and it never ran. A reset in the middle of an
-  unload keeps the design partly unloaded; sending its unload again was tested
-  in Icarus in 11 runs by the review of 2026-10-18 (7 during the unload, 4
-  in its clear), on the RTL before the check of the tag, not in the sweep.
+  unload keeps the design partly unloaded, and its unload sent again from the
+  start removes it. The wrapper bench resets it at four points of the unload
+  and at each of the six cycles from its CRC through its clear, in both
+  simulators (since 2026-12-06).
 - **A refused load is cleared without its unload.** A frame goes into the
   latches only after its check word, so what a refused stream leaves behind
   is the start of a correct one, which the loader then clears. Before the
@@ -2155,9 +2174,10 @@ run ([reproducing.md](reproducing.md#checking-a-machine)).
   interrupt goes to the PLIC only: the 16 fast interrupts of the cores are all
   taken, and it wakes no worker through the TDU. It has been laid out only with
   the fabric of `small`, alone, in the two-SERV SoC, and in that SoC's chip with
-  its pad ring ([the chip](#the-chip-with-its-pad-ring)), each before the
-  interrupt existed: their wrapper has no `irq_o`, and a layout with it has not
-  been made.
+  its pad ring ([the chip](#the-chip-with-its-pad-ring)). Those three predate
+  the interrupt, so their wrapper has no `irq_o`; the two-SERV SoC hardened
+  again on 2026-12-03 (`final_mosaic_block_efpga_irq`) has it, and the chip
+  has not been hardened again.
 - **What the block leaves open.** The clock tree still does not know the macro: 17
   of its 224 nets are over 1 mm, the longest 3.46 mm, and 10 of the 26 nets that
   cross the macro on Metal5 are clock nets. The hold margin protects against that,
@@ -2166,8 +2186,8 @@ run ([reproducing.md](reproducing.md#checking-a-machine)).
   counts their coupling onto its wires, since the tiles were extracted alone. The
   flow's power of 58 mW has no switching of the fabric in it, and its 4.2 ns of
   hold skew at ss is between the wrapper's flops and the clock gate early in the
-  tree. The die is not minimised. The netlist bench has no delays. `medium` has no
-  layout.
+  tree. The die is not minimised. The netlist bench has no delays. `medium` is
+  hardened as a macro (2026-12-04), and no block or chip contains it.
 - **What the SoC with the macro leaves open.** The same clock tree, which does not
   know the macro: the 0.6 ns hold margin covers it with 6,272 hold buffers, 9 % of
   the SoC's cells, and does not remove it; the flow's hold skew is 3.6 ns at ss. Its
@@ -2201,14 +2221,11 @@ run ([reproducing.md](reproducing.md#checking-a-machine)).
   Address bits 9 to 3 are checked where they enter the fabric and are used by
   no design. The watchdog is tested at 512
   cycles, not at its default. The wrapper is reset in the middle of a load,
-  before its last pass, and with a design in the latches before and after it
-  ran, but not in the middle of an unload. The test firmware unloads only
+  before its last pass, with a design in the latches before and after it
+  ran, and in the middle of an unload and of its clear. The test firmware unloads only
   `bus_regs`, from SRAM, with no reset; the production firmware unloads
   `shell_regs` from flash after one warm reboot (`efpga_design`), and never a
-  design other than the one packed. No design is slower than the bus timeout,
-  and
-  `bus_regs` holds its read data steady, so no test shows that read data is
-  taken in the cycle the acknowledge rises and in no other.
+  design other than the one packed. No design is slower than the bus timeout.
 - **What the bench of the fabric does not check.** The design is one counter. Its output
   enables are constants, so no logic of the fabric drives one. The `RAM_IO`
   edge is not exercised: its inputs are tied to 0 and its outputs are not

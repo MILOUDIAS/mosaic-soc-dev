@@ -18,7 +18,7 @@
 #   4. The netlist. Its top, wiring alone, joins the tiles as the generated
 #      RTL does (tb/efpga/check_wiring.py, seconds). On `small`, the benches in
 #      Verilator: tb/efpga/run.sh and tb/efpga/run_wrapper.sh with
-#      EFPGA_NETLIST, 8 and 35 runs, and every latch read back after the
+#      EFPGA_NETLIST, 8 and 37 runs, and every latch read back after the
 #      loader, about 3 hours. Another preset's tile netlists must be small's,
 #      byte for byte, which those benches simulate: Verilator ran out of memory
 #      at 19.9 GB building all of medium's netlist (2026-12-06), which
