@@ -30,6 +30,7 @@ passes only on each runner's verdict line, never on an exit code.
 
 # The design loaded by the SoC's firmware from flash and simulated. Minutes.
 ./mosaic efpga run my_design.v --test my_design_test.c
+./mosaic efpga run my_design.v --more other.v --test my_swap_test.c   # the check swaps them
 ./mosaic efpga run my_design.v --config configs/mosaic_block_efpga.yaml
 
 # The same, timed first at nine corners on the hardened fabric and refused if
@@ -81,6 +82,7 @@ design's paths.
 | a run tag that exists, without `--overwrite` or `--resume` | `efpga_block.sh` deletes `runs/<tag>` first; `chip_efpga` holds committed evidence |
 | `--resume` of a layout made from other inputs (its `efpga_inputs.json` beside the final views: configuration, sources, headers, the macro's liberty and views, the flow's files), or of one that records none | a shutdown stopped the chip's netlist bench on 2026-11-25, 4 h in, after a 9-hour layout |
 | `--test` on a SoC without SRAM | `run_generic.sh` checks window word 0 only |
+| `--more` without `--test`, or with `--macro` | the check loads those designs, and nothing times them |
 | no GF180MCU PDK | `make -C flow/librelane clone-pdk` |
 
 It does not refuse a missing RTL bundle: `efpga_harden.sh` generates it and

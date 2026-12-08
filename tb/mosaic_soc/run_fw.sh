@@ -40,6 +40,11 @@
 # function `uint32_t efpga_test(void)` that TITAN calls once the workers ran
 # (sw/firmware/Makefile). 0 passes; any other value ends the run with
 # 0x40000000 | that value.
+# EFPGA_MORE="<design>.v ...", with EFPGA_TEST: more designs, compiled for the
+# same fabric but not loaded at boot; the check loads them. Their streams, and
+# those of EFPGA_DESIGN, are arrays of TITAN's image, which runs from flash:
+# efpga_designs.h (sw/firmware/Makefile). They are not timed, so EFPGA_MACRO
+# refuses them.
 # WARM_REBOOTS=<n>: reset the SoC after each of the first n successful boots
 # (tb/tb_top.sv +warm_reboots), with the flash and an eFPGA's latches kept.
 # VJOBS=<n>: compile jobs of the Verilator model; 0, the default, is one per core.
@@ -55,6 +60,18 @@ if [ -n "${EFPGA_TEST:-}" ]; then
   EFPGA_TEST="$(realpath -e "$EFPGA_TEST")" || { echo "EFPGA_TEST: no such file"; exit 1; }
 fi
 EFPGA_TEST="${EFPGA_TEST:-}"
+if [ -n "${EFPGA_MORE:-}" ]; then
+  [ -n "$EFPGA_TEST" ] || { echo "EFPGA_MORE: designs for the check of EFPGA_TEST to load"; exit 1; }
+  [ -z "${EFPGA_MACRO:-}" ] || { echo "EFPGA_MORE: EFPGA_MACRO times only EFPGA_DESIGN"; exit 1; }
+  more=
+  for f in $EFPGA_MORE; do
+    more+=" $(realpath -e "$f")" || { echo "EFPGA_MORE: $f: no such file"; exit 1; }
+  done
+  EFPGA_MORE="${more# }"
+  twice="$(for f in "$EFPGA_DESIGN" $EFPGA_MORE; do basename "${f%.*}"; done | sort | uniq -d)"
+  [ -z "$twice" ] || { echo "EFPGA_MORE: two designs named $twice"; exit 1; }
+fi
+EFPGA_MORE="${EFPGA_MORE:-}"
 WARM_REBOOTS="${WARM_REBOOTS:-0}"
 cd "$REPO"
 source "$REPO/tb/tools.sh"
@@ -96,10 +113,11 @@ if [ -n "$EFPGA_DESIGN" ]; then
   mosaic_efpga_design "$MOSAIC_GENERATED_ROOT" "$HERE/efpga-design.log" || exit 1
   EFPGA_STREAM="$MOSAIC_GENERATED_ROOT/efpga_design/bitstream/$(basename "${EFPGA_DESIGN%.*}").hex"
 fi
+MORE_STREAMS="$(for f in $EFPGA_MORE; do echo "$MOSAIC_GENERATED_ROOT/efpga_design/bitstream/$(basename "${f%.*}").hex"; done)"
 
 echo "### [2/4] building the production firmware (sw/firmware, rv32i) ..."
 make -C sw/firmware clean >/dev/null
-make -C sw/firmware RISCV_TC="$TC" EFPGA_STREAM="$EFPGA_STREAM" EFPGA_TEST="$EFPGA_TEST" EFPGA_DIV="${EFPGA_DIV:-}" \
+make -C sw/firmware RISCV_TC="$TC" EFPGA_STREAM="$EFPGA_STREAM" EFPGA_MORE="$(echo $MORE_STREAMS)" EFPGA_TEST="$EFPGA_TEST" EFPGA_DIV="${EFPGA_DIV:-}" \
     MOSAIC_GENERATED_ROOT="$MOSAIC_GENERATED_ROOT" > "$HERE/fw-build.log" 2>&1 \
     || { echo "firmware build failed — see $HERE/fw-build.log"; exit 1; }
 echo "    flash image: sw/firmware/build/mosaic_fw.hex"
@@ -128,7 +146,7 @@ SIM_RC=${PIPESTATUS[0]}
 REBOOTS=$(grep -c '^\[TESTBENCH\].*: warm reboot$' "$HERE/sim-fw.log")
 echo ""
 if [ "$SIM_RC" -eq 0 ] && grep -q "EXIT SUCCESS" "$HERE/sim-fw.log" && [ "$REBOOTS" -eq "$WARM_REBOOTS" ]; then
-  echo "### RESULT: EXIT SUCCESS — production firmware ran on $MOSAIC_CFG${EFPGA_DESIGN:+ with $(basename "$EFPGA_DESIGN") in its eFPGA}${EFPGA_TEST:+, checked by $(basename "$EFPGA_TEST")}, warm reboots: $REBOOTS${EFPGA_DESIGN:+ — $EFPGA_TIMING} ✓"
+  echo "### RESULT: EXIT SUCCESS — production firmware ran on $MOSAIC_CFG${EFPGA_DESIGN:+ with $(basename "$EFPGA_DESIGN") in its eFPGA}${EFPGA_MORE:+ and $(for f in $EFPGA_MORE; do basename "$f"; done | paste -sd' ') in flash}${EFPGA_TEST:+, checked by $(basename "$EFPGA_TEST")}, warm reboots: $REBOOTS${EFPGA_DESIGN:+ — $EFPGA_TIMING} ✓"
 else
   echo "### RESULT: simulation failed or no EXIT SUCCESS (see $HERE/sim-fw.log)"
   exit 1

@@ -136,7 +136,10 @@ endif
 # EFPGA_TEST: a C file with `uint32_t efpga_test(void)`, the
 # user's check of that design, built with MOSAIC_EFPGA_DIV=$(EFPGA_DIV) if set.
 # TITAN calls it once the workers ran; a value other than 0 ends the run with
-# 0x40000000 | that value.
+# 0x40000000 | that value. EFPGA_MORE: the streams (<design>.hex) of more
+# designs for the same fabric, which the check loads itself: it includes
+# efpga_designs.h, whose arrays efpga_<design> and efpga_<design>_unload hold
+# the two streams of each, and of the design of EFPGA_STREAM, in TITAN's image.
 EFPGA_UNLOAD ?= $(if $(EFPGA_STREAM),$(EFPGA_STREAM:.hex=.unload.hex))
 EFPGA_STAMP = $(BUILD)/efpga_streams
 ifneq ($(strip $(EFPGA_TEST)),)
@@ -181,10 +184,18 @@ $(BUILD)/cold_boot.o: $(ROOT)/sw/firmware/common/cold_boot.c | $(BUILD)
 	@echo "  CC    $<"
 	$(CC) $(CFLAGS) $(MOSAIC_XIP_CPPFLAGS) $(MOSAIC_FIRMWARE_CPPFLAGS) $(TITAN_ARCH) -I$(ROOT)/sw/firmware/common -c $< -o $@
 
-$(BUILD)/efpga_test.o: $(EFPGA_TEST) $(EFPGA_STAMP) | $(BUILD)
+$(BUILD)/efpga_test.o: $(EFPGA_TEST) $(BUILD)/efpga_designs.h $(EFPGA_STAMP) | $(BUILD)
 	@echo "  CC    $<"
 	$(CC) $(CFLAGS) $(TITAN_ARCH) $(if $(EFPGA_DIV),-DMOSAIC_EFPGA_DIV=$(EFPGA_DIV)) \
-	    -I$(ROOT)/sw/firmware/common -c $< -o $@
+	    -I$(ROOT)/sw/firmware/common -I$(BUILD) -c $< -o $@
+
+$(BUILD)/efpga_designs.h: $(EFPGA_STREAM) $(EFPGA_MORE) $(EFPGA_STAMP) | $(BUILD)
+	@echo "  GEN   $@"
+	@{ echo '#include <stdint.h>'; \
+	   for s in $(EFPGA_STREAM) $(EFPGA_MORE); do for f in $$s $${s%.hex}.unload.hex; do \
+	     echo "static const uint32_t efpga_$$(basename $${f%.hex} | tr . _)[] = {"; \
+	     sed 's/^/    0x/; s/$$/u,/' $$f; echo '};'; \
+	   done; done; } > $@
 
 $(BUILD)/titan_main.o: $(ROOT)/sw/firmware/titan/titan_main.c $(EFPGA_STAMP) | $(BUILD)
 	@echo "  CC    $<"
@@ -255,8 +266,8 @@ $(NANO_BIN): $(NANO_ELF)
 
 # The stamp records the eFPGA files (above), so that changing them builds again.
 $(EFPGA_STAMP): FORCE | $(BUILD)
-	@echo '$(EFPGA_STREAM) $(EFPGA_UNLOAD) $(EFPGA_DIV) $(EFPGA_TEST)' | cmp -s - $@ \
-	    || echo '$(EFPGA_STREAM) $(EFPGA_UNLOAD) $(EFPGA_DIV) $(EFPGA_TEST)' > $@
+	@echo '$(EFPGA_STREAM) $(EFPGA_UNLOAD) $(EFPGA_DIV) $(EFPGA_TEST) $(EFPGA_MORE)' | cmp -s - $@ \
+	    || echo '$(EFPGA_STREAM) $(EFPGA_UNLOAD) $(EFPGA_DIV) $(EFPGA_TEST) $(EFPGA_MORE)' > $@
 FORCE:
 
 $(FLASH_BIN): $(TITAN_BIN) $(ATLAS_BIN) $(NANO_BIN) $(MOSAIC_GENERATED_ROOT)/sw/boot_images.json \

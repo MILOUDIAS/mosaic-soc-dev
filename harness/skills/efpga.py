@@ -23,7 +23,7 @@ from __future__ import annotations
 import json
 import re
 from pathlib import Path
-from typing import Callable, List, Optional
+from typing import Callable, List, Optional, Sequence
 
 import yaml
 
@@ -167,7 +167,8 @@ def prove_designs(designs: List[str], *, preset: str = "small",
 
 
 def run_design(design: str, *, config: str = DEFAULT_CONFIG,
-               test: Optional[str] = None, macro: Optional[str] = None,
+               test: Optional[str] = None, more: Sequence[str] = (),
+               macro: Optional[str] = None,
                layout: Optional[str] = None, div: Optional[int] = None,
                runner: Optional[FlowRunner] = None,
                on_output: Optional[Callable[[str], None]] = None) -> SkillResult:
@@ -176,11 +177,18 @@ def run_design(design: str, *, config: str = DEFAULT_CONFIG,
     A SoC with SRAM runs the production firmware (tb/mosaic_soc/run_fw.sh),
     which takes the user's C check; one without, as Block A, runs
     tb/mosaic_soc/run_generic.sh, whose hart 0 checks the design's window word 0
-    (tb/efpga/shell_regs.v) and takes no user check."""
+    (tb/efpga/shell_regs.v) and takes no user check. `more` are designs the
+    check loads itself (EFPGA_MORE of run_fw.sh), untimed."""
     design, config, test, macro, layout = (_abs(p) for p in (design, config, test, macro, layout))
+    more = [_abs(m) for m in more]
     errors = []
-    if not Path(design).is_file():
-        errors.append(f"no design at {design}")
+    for path in [design] + more:
+        if not Path(path).is_file():
+            errors.append(f"no design at {path}")
+    if more and not test:
+        errors.append("--more designs are loaded by the check: give --test")
+    if more and macro:
+        errors.append("--more designs are not timed: --macro times only the design")
     if not Path(config).is_file():
         return _refused("refused", errors + [f"no configuration at {config}"])
     soc = yaml.safe_load(Path(config).read_text()).get("soc") or {}
@@ -210,7 +218,8 @@ def run_design(design: str, *, config: str = DEFAULT_CONFIG,
     env = {"EFPGA_DESIGN": _abs(design)}
     for key, value in (("EFPGA_TEST", _abs(test)), ("EFPGA_MACRO", _abs(macro)),
                        ("EFPGA_VIEWS", _abs(layout)),
-                       ("EFPGA_DIV", str(div) if div else None)):
+                       ("EFPGA_DIV", str(div) if div else None),
+                       ("EFPGA_MORE", " ".join(more))):
         if value:
             env[key] = value
     flow = "tb-soc-generic" if generic else "tb-soc-fw"

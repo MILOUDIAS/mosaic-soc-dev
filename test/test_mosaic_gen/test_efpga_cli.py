@@ -151,6 +151,22 @@ def test_a_soc_with_sram_runs_the_production_firmware():
                          "EFPGA_DIV": "3"}
 
 
+def test_more_designs_go_to_the_check_and_are_never_timed(tmp_path):
+    """--more is EFPGA_MORE of run_fw.sh: the check loads them, nothing times them."""
+    alu, swap = (str(REPO_ROOT / f"tb/efpga/{n}") for n in ("alu_regs.v", "swap_test.c"))
+    r = _Runner()
+    assert efpga.run_design(SHELL_REGS, config=DEMO, test=swap, more=[alu], runner=r).ok
+    assert r.calls[0][1]["env"] == {"EFPGA_DESIGN": SHELL_REGS, "EFPGA_TEST": swap,
+                                    "EFPGA_MORE": alu}
+    for kw, why in (({}, "give --test"),
+                    ({"test": swap, "macro": str(_macro(tmp_path))}, "not timed"),
+                    ({"test": swap, "more": [str(tmp_path / "none.v")]}, "none.v")):
+        r = _Runner()
+        result = efpga.run_design(SHELL_REGS, config=DEMO, **{"more": [alu], **kw}, runner=r)
+        assert not result.ok and any(why in e for e in result.errors), (kw, result.errors)
+        assert not r.calls
+
+
 def test_a_soc_without_sram_runs_the_generic_bench():
     """Block A has sram_kb 0: run_fw.sh cannot run there (run_generic.sh's
     header), and the sweep runs it with run_generic.sh (efpga_blocka)."""

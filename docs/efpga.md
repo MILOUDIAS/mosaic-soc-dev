@@ -30,6 +30,8 @@ and passes only on each runner's verdict line
 # The design loaded by the SoC's firmware from flash and simulated; --test is
 # your C check.
 ./mosaic efpga run my_design.v --test my_design_test.c
+# --more: designs your check loads at run time, from flash (efpga_designs.h).
+./mosaic efpga run my_design.v --more other.v --test my_swap_test.c
 
 # Physical, hours: the fabric's macro, then Block A's SoC around it as a block
 # (final views in flow/librelane/experimental/final_mosaic_block_efpga), or
@@ -400,6 +402,23 @@ with the rest of the word unchanged, every data line each way; the pads read 0 b
 firmware gives them to the fabric, carry the register's low byte once given,
 and read 0 again once given back, four of them first; and no request left
 unanswered.
+
+`EFPGA_MORE="other.v ..."`, with `EFPGA_TEST`, swaps designs at run time:
+each design it names is compiled for the same fabric in the same run of the
+tools and not loaded at boot. The check includes `efpga_designs.h`, which the
+firmware's Makefile writes from the streams: for each design, the one of
+`EFPGA_DESIGN` included, `efpga_<design>` and `efpga_<design>_unload`, the
+words of its load and its unload as arrays in TITAN's image, which runs from
+flash. A swap is the unload of the design in the fabric, then the load of the
+next one with `mosaic_efpga_load`, and `mosaic_efpga_connect`. The second
+word of an unload names its design (`& 0xFFFF` is the tag `TAG` reads), and
+the loader refuses the unload of any other with cause 5, the design staying
+in, cut off. These designs are not timed, so `EFPGA_MACRO` refuses
+`EFPGA_MORE`. The example is `tb/efpga/swap_test.c`, sweep step
+`efpga_swap`: it removes `shell_regs`, loads `tb/efpga/alu_regs.v` and adds
+and compares with it, is refused the unload of `shell_regs`, removes
+`alu_regs`, and loads `shell_regs` again, its register at 0, on both boots
+of a warm reboot.
 
 ### As a worker of the TDU
 
@@ -1195,7 +1214,14 @@ came at 27.2 ms, and the second boot ended at 54.4 ms with exit value
 `0x8000_0504`, after its workers ran. The step's marker names the design
 and the one warm reboot, which `run_fw.sh` prints only with `EFPGA_DESIGN` and
 after counting the reboots in the log, so the step cannot pass on a boot
-without the fabric or without the second boot.
+without the fabric or without the second boot. `efpga_swap` boots the same
+SoC with `EFPGA_MORE=tb/efpga/alu_regs.v` and the check
+`tb/efpga/swap_test.c`, also with one warm reboot: the firmware swaps the
+packed design for another from flash and back ([A user's
+design](#a-users-design)), and the second boot finds the packed design,
+which the first left in the fabric. It took 1,561 s on 2026-12-07. Given an
+`alu_regs` that subtracts instead, the check ends the run at its fifth
+check (`0x4000_0005`); measured once, not part of the sweep.
 
 Measured on 2026-10-19: the `regs` run ends at 214 µs of simulated time
 (`silent` at 78 µs), a boot from flash at about 27 ms, which takes 300 to
@@ -2231,8 +2257,10 @@ run ([reproducing.md](reproducing.md#checking-a-machine)).
   before its last pass, with a design in the latches before and after it
   ran, and in the middle of an unload and of its clear. The test firmware unloads only
   `bus_regs`, from SRAM, with no reset; the production firmware unloads
-  `shell_regs` from flash after one warm reboot (`efpga_design`), and never a
-  design other than the one packed. No design is slower than the bus timeout.
+  `shell_regs` from flash after one warm reboot (`efpga_design`), and swaps
+  it for `alu_regs` and back at run time, from flash (`efpga_swap`, since
+  2026-12-07), on the OBI bus only. No boot finds a design other than the one
+  packed in the fabric, as after a firmware update with a warm reboot. No design is slower than the bus timeout.
 - **What the bench of the fabric does not check.** The design is one counter. Its output
   enables are constants, so no logic of the fabric drives one. The `RAM_IO`
   edge is not exercised: its inputs are tied to 0 and its outputs are not

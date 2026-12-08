@@ -982,7 +982,7 @@ def cmd_efpga(args):
         result = efpga.prove_designs(args.design, preset=args.preset, on_output=output)
     elif args.efpga_cmd == "run":
         result = efpga.run_design(args.design, config=args.config, test=args.test,
-                                  macro=args.macro, layout=args.layout, div=args.div,
+                                  more=args.more, macro=args.macro, layout=args.layout, div=args.div,
                                   on_output=output)
     elif args.efpga_cmd == "macro":
         result = efpga.build_macro(preset=args.preset, on_output=output)
@@ -1819,6 +1819,9 @@ def main():
     ef_run.add_argument("--config", default="configs/mosaic_efpga_demo.yaml",
                         help="a SoC configuration with soc.efpga (default: %(default)s)")
     ef_run.add_argument("--test", help="the user's check, uint32_t efpga_test(void) in C")
+    ef_run.add_argument("--more", action="append", default=[], metavar="DESIGN",
+                        help="with --test: another design for the same fabric, not loaded "
+                             "at boot; the check loads it from efpga_designs.h; repeatable")
     ef_run.add_argument("--macro", help="the fabric hardened (mosaic efpga macro): "
                                          "time the design on it first, refuse it if it fails")
     ef_run.add_argument("--layout", help="the SoC's final views with that macro, for the "

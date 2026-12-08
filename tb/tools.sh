@@ -66,7 +66,8 @@ mosaic_need_riscv_tc() {
 # EFPGA_DESIGN of run_fw.sh and run_generic.sh, with the bundle's generated root
 # in $1 and a log in $2: the design compiled for the bundle's fabric
 # (efpga_gen.py --shell, in `nix develop .#efpga`, entered here) into
-# $1/efpga_design, then timed, since nextpnr places it without knowing the
+# $1/efpga_design, with each design of EFPGA_MORE (absolute paths, one run of
+# the tools), then timed, since nextpnr places it without knowing the
 # fabric's timing (docs/efpga.md). EFPGA_MACRO=<the --out of efpga_gen.py
 # --stitch> is that fabric hardened, and efpga_timing.py refuses another;
 # EFPGA_VIEWS=<the final views of this SoC hardened with it> has the wrapper's
@@ -87,10 +88,11 @@ mosaic_efpga_design() {
     [1-9]|1[0-6]) ;;
     *) echo "EFPGA_DIV=$EFPGA_DIV: the fabric's clock is one cycle in 1 to 16"; return 1 ;;
   esac
-  echo "###       compiling $EFPGA_DESIGN for the eFPGA ..."
+  echo "###       compiling $EFPGA_DESIGN${EFPGA_MORE:+ $EFPGA_MORE} for the eFPGA ..."
   [ -f "$root/efpga/manifest.json" ] || { echo "$MOSAIC_CFG has no eFPGA (soc.efpga)"; return 1; }
   local gen=(python3 util/mosaic_gen/efpga_gen.py --fabric "$root/efpga" --out "$root/efpga_design"
-             --shell "$EFPGA_DESIGN")
+             --shell "$EFPGA_DESIGN") more
+  for more in ${EFPGA_MORE:-}; do gen+=(--shell "$more"); done
   if command -v FABulous >/dev/null; then
     "${gen[@]}"
   else
