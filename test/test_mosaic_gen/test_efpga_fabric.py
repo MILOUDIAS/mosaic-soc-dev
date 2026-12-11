@@ -22,6 +22,7 @@ import os
 import re
 import sys
 import zlib
+from pathlib import Path
 
 import pytest
 
@@ -646,3 +647,247 @@ def test_a_placed_design_reports_its_logic_cells(monkeypatch, tmp_path, capsys):
     _nextpnr(monkeypatch, TOO_LARGE.replace("162/", "53/"), fails=False)
     efpga_gen._place("alu", ["nextpnr-generic"], {}, tmp_path / "n.log")
     assert capsys.readouterr().out == "efpga_gen: alu uses 53 of 64 logic cells\n"
+
+
+# ── the delays of the pips (delays, --timed; `nix develop .#fabric`) ───────
+
+# A column as eFPGA.v chains it: the pin clocks X1Y2, whose UserCLKo clocks X1Y1.
+TOP = """(* keep *) S_term_single Tile_X1Y2_S_term_single (
+    .UserCLK(UserCLK),
+    .UserCLKo(Tile_X1Y2_UserCLKo));
+`ifdef EMULATION
+`endif
+    Tile_X1Y1_LUT4AB
+    (
+    .N1END(Tile_X1Y2_N1BEG),
+    .UserCLK(Tile_X1Y2_UserCLKo),
+    .UserCLKo(Tile_X1Y1_UserCLKo)
+    );
+    Tile_X2Y1_LUT4AB
+    (
+    .UserCLK(UserCLK),
+    .UserCLKo(Tile_X2Y1_UserCLKo)
+    );
+"""
+CLOCK = {"S_term_single": {"through": 3.1, "flops": None},
+         "LUT4AB": {"through": 4.4, "flops": 1.7}}
+
+PIPS = ("#Tile-internal pips on tile X1Y1:\n"
+        "X1Y1,N1END0,X1Y1,LA_I0,{a},N1END0.LA_I0\n"
+        "X1Y1,LA_O,X1Y1,E1BEG0,{b},LA_O.E1BEG0\n"
+        "#Tile-external pips on tile X1Y1:\n"
+        "X1Y1,E1BEG0,X2Y1,E1END0,{c},E1BEG0.E1END0\n")
+
+
+def _routing_dirs(tmp_path, delays):
+    proj = tmp_path / "proj"
+    (proj / ".FABulous").mkdir(parents=True)
+    (proj / ".FABulous" / "pips.txt").write_text(PIPS.format(a=8, b=8, c=8))
+    (proj / ".FABulous" / "bel.v2.txt").write_text("BelBegin,X1Y1,A,FABULOUS_LC,LA_\n")
+    timed = tmp_path / "timed"
+    timed.mkdir()
+    (timed / "pips.txt").write_text(delays)
+    return proj, timed
+
+
+def test_nextpnr_gets_the_fabrics_bels_and_the_timed_pips(tmp_path):
+    proj, timed = _routing_dirs(tmp_path, PIPS.format(a=81, b=3, c=1))
+    efpga_gen.timed_root(proj, timed, tmp_path / "root")
+    assert (tmp_path / "root/.FABulous/pips.txt").read_text() == PIPS.format(a=81, b=3, c=1)
+    assert (tmp_path / "root/.FABulous/bel.v2.txt").read_text() == \
+        (proj / ".FABulous/bel.v2.txt").read_text()
+
+
+@pytest.mark.parametrize("other", [
+    PIPS.format(a=81, b=3, c=1).replace("LA_I0,81", "LA_I1,81"),  # another pip
+    "".join(PIPS.format(a=81, b=3, c=1).splitlines(True)[:-1]),  # one pip fewer
+])
+def test_delays_of_another_routing_are_refused(tmp_path, other):
+    proj, timed = _routing_dirs(tmp_path, other)
+    with pytest.raises(RuntimeError, match="the delays of another fabric's routing"):
+        efpga_gen.timed_root(proj, timed, tmp_path / "root")
+    assert not (tmp_path / "root").exists()
+
+
+def test_the_estimate_is_nextpnrs_last_after_routing():
+    log = ("Info: Max frequency for clock 'clk': 20.62 MHz (PASS at 12.00 MHz)\n"
+           "Info: Max frequency for clock 'clk': 9.87 MHz (FAIL at 12.00 MHz)\n")
+    assert efpga_gen.estimate(log) == ("clk", 9.87)
+    assert efpga_gen.estimate("Info: no clocks\n") is None
+
+
+def _stitched(tmp_path, clean=True):
+    fabric = _fabric_dir(tmp_path)
+    (fabric / "proj" / ".FABulous").mkdir()
+    (fabric / "proj" / ".FABulous" / "pips.txt").write_text(PIPS.format(a=8, b=8, c=8))
+    (fabric / "proj" / "Fabric").mkdir()
+    (fabric / "proj" / "Fabric" / "eFPGA.v").write_text(TOP)
+    run = tmp_path / "stitched"
+    run.mkdir()
+    for view in ("nl/LUT4AB.nl.v", "spef/max/LUT4AB.max.spef"):
+        (tmp_path / "views" / view).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / "views" / view).write_text(view)
+    (tmp_path / "tiles").mkdir()
+    (tmp_path / "tiles" / "manifest.json").write_text("{}")
+    inputs = {str(path): efpga_gen._sha256(path)
+              for path in (fabric / "manifest.json", tmp_path / "tiles" / "manifest.json")}
+    (run / "manifest.json").write_text(json.dumps({
+        "fabric": {"path": str(fabric), "manifest_sha256": inputs[str(fabric / "manifest.json")]},
+        "inputs": inputs,
+        "fabric_macro": {"clean": clean}, "geometry": SMALL,
+        "tile_macros": {"LUT4AB": str(tmp_path / "views")}}))
+    return fabric, run
+
+
+def _timing_model(monkeypatch, tmp_path, ns):
+    """delays() with its flow replaced: the model writes ``ns`` as pips.ns.txt."""
+    jobs = []
+
+    def flows(fabric, out, pdk_root, environ):
+        out.mkdir()
+        return "python", {}, {"HOME": str(out)}, ["rev\n", ""]
+
+    def run(argv, env, log, cwd=None):
+        jobs.append(json.loads(argv[-1]))
+        (Path(argv[6]) / "pips.ns.txt").write_text(ns)
+        (Path(argv[6]) / "clock.json").write_text(json.dumps(CLOCK))
+
+    monkeypatch.setattr(efpga_gen, "_macro_flows", flows)
+    monkeypatch.setattr(efpga_gen, "_run", run)
+    monkeypatch.setattr(efpga_gen, "_git_state", lambda path: ["rev\n", ""])
+    return jobs
+
+
+def test_the_clock_reaches_each_tile_down_its_chain():
+    assert efpga_gen.clock_arrival(TOP, CLOCK) == {
+        "X1Y2": 0.0, "X1Y1": 3.1 + 1.7, "X2Y1": 1.7}
+    with pytest.raises(RuntimeError, match="X1Y2: no delay to its UserCLKo"):
+        efpga_gen.clock_arrival(TOP, {**CLOCK, "S_term_single": {"through": None, "flops": None}})
+
+
+def test_a_pip_toward_an_earlier_clock_pays_the_difference():
+    arrival = {"X1Y1": 8.0, "X1Y2": 3.6, "X2Y1": 8.0}
+    pips = ("#Tile-external pips on tile X1Y1:\n"
+            "X1Y1,S1BEG0,X1Y2,S1END0,1.5,S1BEG0.S1END0\n"  # down the chain: 4.4 more
+            "X1Y2,N1BEG0,X1Y1,N1END0,1.5,N1BEG0.N1END0\n"  # up: as it is
+            "X1Y1,E1BEG0,X2Y1,E1END0,1.5,E1BEG0.E1END0\n"  # same clock
+            "X1Y1,N1END0,X1Y1,LA_I0,2.0,N1END0.LA_I0\n")  # inside a tile
+    assert [line.split(",")[4] for line in efpga_gen.skewed(pips, arrival).splitlines()[1:]] \
+        == [repr(1.5 + 4.4), "1.5", "1.5", "2.0"]
+
+
+def test_the_delays_are_rounded_up_to_nextpnrs_step(monkeypatch, tmp_path):
+    _, run = _stitched(tmp_path)
+    jobs = _timing_model(monkeypatch, tmp_path, PIPS.format(a=4.001, b=0.05, c=0.001))
+    result = efpga_gen.delays(run, tmp_path / "out")
+    # nextpnr 0.9 reads a whole number of 0.05 ns: never less than the model's,
+    # and X1Y1's clock is 3.1 ns after X2Y1's (TOP), which the pip between them pays
+    assert (tmp_path / "out/pips.txt").read_text() == PIPS.format(a=81, b=1, c=63)
+    assert json.loads((tmp_path / "out/manifest.json").read_text())["clock_ns"] == {
+        "X1Y1": 4.8, "X1Y2": 0.0, "X2Y1": 1.7}
+    assert result == {"pips": 3, "min_ns": 0.05, "max_ns": 4.001}  # with the skew
+    assert jobs == [{"tiles": ["LUT4AB"], "library": "ss_125C_4v50",
+                     "gen": str(efpga_gen.REPO / "util/mosaic_gen"), "latch_map": str(
+                         efpga_gen.REPO / "flow/librelane/scripts/gf180_latch_map.v")}]
+    # FABulous reads copies of the tile's netlist and slow-corner parasitics
+    assert (tmp_path / "out/views/LUT4AB.nl.v").read_text() == "nl/LUT4AB.nl.v"
+    assert (tmp_path / "out/views/LUT4AB.spef").read_text() == "spef/max/LUT4AB.max.spef"
+    manifest = json.loads((tmp_path / "out/manifest.json").read_text())
+    assert manifest["corner"] == "max_ss_125C_4v50"
+    assert manifest["macro"]["manifest_sha256"] == efpga_gen._sha256(run / "manifest.json")
+    assert manifest["outputs"] == {"pips.txt": efpga_gen._sha256(tmp_path / "out/pips.txt")}
+
+
+def test_delays_are_made_only_from_a_clean_macro_of_an_unchanged_fabric(monkeypatch, tmp_path):
+    _timing_model(monkeypatch, tmp_path, PIPS.format(a=1, b=1, c=1))
+    fabric, run = _stitched(tmp_path, clean=False)
+    with pytest.raises(RuntimeError, match="not a clean stitched macro"):
+        efpga_gen.delays(run, tmp_path / "out")
+    for changed in ("fabric/manifest.json", "tiles/manifest.json"):  # re-made since
+        fabric, run = _stitched(tmp_path / changed.split("/")[0])
+        (tmp_path / changed.split("/")[0] / changed).write_text('{"again": 1}')
+        with pytest.raises(RuntimeError, match=f"{changed} changed since it was stitched"):
+            efpga_gen.delays(run, tmp_path / "out")
+
+
+def test_delays_of_another_routing_are_not_written_as_this_fabrics(monkeypatch, tmp_path):
+    _, run = _stitched(tmp_path)
+    _timing_model(monkeypatch, tmp_path, PIPS.format(a=1, b=1, c=1).replace("LA_I0", "LA_I1"))
+    with pytest.raises(RuntimeError, match="not the routing of"):
+        efpga_gen.delays(run, tmp_path / "out")
+
+
+def test_the_delay_driver_parses_and_reads_gf180_through_the_rewrites():
+    compile(efpga_gen.DELAYS, "delays", "exec")
+    assert "mode=TimingModelMode.PHYSICAL" in efpga_gen.DELAYS
+    assert "fabulous_netlist(self.netlist_path" in efpga_gen.DELAYS
+    assert "fabulous_sdf(self.sdf_path" in efpga_gen.DELAYS
+
+
+def test_yosys_latch_names_lose_their_dollar_and_only_they():
+    assert efpga_gen.fabulous_netlist("latq_1 \\Q$_DLATCH_P_ (.Q(x$y));") == \
+        "latq_1 \\Q__DLATCH_P_ (.Q(x$y));"
+
+
+MUX4 = """ (CELL
+  (CELLTYPE "gf180mcu_fd_sc_mcu7t5v0__mux4_1")
+  (INSTANCE m/_0_)
+  (DELAY
+   (ABSOLUTE
+    (IOPATH I0 Z (0.953::0.953) (1.104::1.104))
+    (COND I1===1'b1 && I2===1'b1
+     (IOPATH I0 Z (0.953::0.953) (1.204::1.204)))
+    (IOPATH S0 Z (1.083::1.083) (1.385::1.386))
+    (COND I0===1'b1 && S1===1'b1
+     (IOPATH S0 Z (1.082::1.083) (1.374::1.375)))
+    (IOPATH S0 Z (1.445::1.446) (1.292::1.292))
+   )
+  )
+ )
+ (CELL
+  (CELLTYPE "gf180mcu_fd_sc_mcu7t5v0__dffq_1")
+  (INSTANCE f)
+  (DELAY
+   (ABSOLUTE
+    (IOPATH CLK Q (0.5::0.5) (0.6::0.6))
+   )
+  )
+  (TIMINGCHECK
+    (SETUP (posedge D) (posedge CLK) (0.2::0.2))
+    (PERIOD CLK (1.0::1.0))
+  )
+ )
+"""
+
+
+def test_each_pin_pair_keeps_one_arc_at_its_worst_delay():
+    # sdf_timing doubles a list at every COND, and FABulous keeps the last
+    # arc of a pin pair: one arc each, as slow as the slowest, conditional or not
+    assert efpga_gen.fabulous_sdf(MUX4) == """ (CELL
+  (CELLTYPE "gf180mcu_fd_sc_mcu7t5v0__mux4_1")
+  (INSTANCE m/_0_)
+  (DELAY
+   (ABSOLUTE
+    (IOPATH I0 Z (1.204::1.204) (1.204::1.204))
+    (IOPATH S0 Z (1.446::1.446) (1.446::1.446))
+   )
+  )
+ )
+ (CELL
+  (CELLTYPE "gf180mcu_fd_sc_mcu7t5v0__dffq_1")
+  (INSTANCE f)
+  (DELAY
+   (ABSOLUTE
+    (IOPATH CLK Q (0.6::0.6) (0.6::0.6))
+   )
+  )
+  (TIMINGCHECK
+    (SETUP (posedge D) (posedge CLK) (0.2::0.2))
+  )
+ )
+"""
+
+
+def test_a_cond_without_its_arc_is_refused():
+    with pytest.raises(RuntimeError, match="a COND without its IOPATH"):
+        efpga_gen.fabulous_sdf("    (COND A===1'b1\n    (SETUP D CLK (1::1)))\n")

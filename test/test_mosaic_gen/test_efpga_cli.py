@@ -167,6 +167,16 @@ def test_more_designs_go_to_the_check_and_are_never_timed(tmp_path):
         assert not r.calls
 
 
+def test_delays_go_to_the_compile(tmp_path):
+    """--delays is EFPGA_DELAYS of tools.sh: nextpnr places by them, the STA still decides."""
+    (tmp_path / "pips.txt").write_text("")
+    r = _Runner()
+    assert efpga.run_design(SHELL_REGS, config=DEMO, delays=str(tmp_path), runner=r).ok
+    assert r.calls[0][1]["env"] == {"EFPGA_DESIGN": SHELL_REGS, "EFPGA_DELAYS": str(tmp_path)}
+    script = (REPO_ROOT / "tb/tools.sh").read_text()
+    assert '[ -z "${EFPGA_DELAYS:-}" ] || gen+=(--timed "$EFPGA_DELAYS")' in script
+
+
 def test_a_soc_without_sram_runs_the_generic_bench():
     """Block A has sram_kb 0: run_fw.sh cannot run there (run_generic.sh's
     header), and the sweep runs it with run_generic.sh (efpga_blocka)."""
@@ -191,6 +201,7 @@ def test_paths_are_made_absolute_for_the_scripts(monkeypatch, tmp_path):
     (dict(config=BLOCK_A, test=SHELL_TEST), "takes no --test"),
     (dict(layout="x"), "give --macro"),
     (dict(div=17), "one cycle in 1 to 16"),
+    (dict(delays="build/no_delays"), "not the --out of efpga_gen.py --delays"),
     (dict(config=str(REPO_ROOT / "configs/mosaic_tapeout_ultra.yaml")), "has no eFPGA"),
 ])
 def test_what_run_refuses_before_running(kwargs, expect):

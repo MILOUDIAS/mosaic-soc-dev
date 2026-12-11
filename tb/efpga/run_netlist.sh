@@ -9,7 +9,9 @@
 #   2. Harden every tile type it places, then stitch the fabric macro, with
 #      efpga_gen.py in `nix develop .#fabric`: about 70 minutes for `small`.
 #      Each fails unless DRC, LVS and antenna are 0 and the PDK clone is
-#      unchanged.
+#      unchanged. Then the delay of each pip at the slow corner, from the
+#      tiles' netlists and parasitics, for nextpnr (efpga_gen.py --delays,
+#      about 7 minutes for `small`; `mosaic efpga run --delays`).
 #   3. Static timing at nine corners (flow/librelane/scripts/efpga_sta.sh): of
 #      the macro, and of designs with their configuration applied. On `small`,
 #      the bench designs, after a wrapper that moves on the fabric's own clock
@@ -25,8 +27,8 @@
 #      tb/efpga/run_diff.sh with EFPGA_NETLIST still does where it fits.
 #
 # EFPGA_PRESET=<small | medium> picks the fabric (small). `small` writes
-# build/efpga_netlist/{tiles,fabric}, another preset
-# build/efpga_netlist/{tiles,fabric}_<preset>.
+# build/efpga_netlist/{tiles,fabric,delays}, another preset
+# build/efpga_netlist/{tiles,fabric,delays}_<preset>.
 #
 # Pass criterion: "TB PASS netlist=<preset>" on stdout, printed once, after the
 # timing, the wiring and the benches on the netlist passed. Usage: tb/efpga/run_netlist.sh
@@ -60,6 +62,8 @@ for tile in sorted(_fabric_tiles(Path(sys.argv[1]))): print("--harden"); print(t
 gen=(nix develop "$REPO#fabric" --option warn-dirty false --command python3 util/mosaic_gen/efpga_gen.py --fabric "$OUT")
 "${gen[@]}" "${HARDEN[@]}" --out "$TILES"
 "${gen[@]}" --stitch "$TILES" --out "$FABRIC_RUN"
+nix develop "$REPO#fabric" --option warn-dirty false --command python3 util/mosaic_gen/efpga_gen.py \
+  --delays "$FABRIC_RUN" --out "$RUN/delays$SUFFIX"
 
 echo "### [3/4] static timing of the macro and of the designs ..."
 if [ "$PRESET" = small ]; then

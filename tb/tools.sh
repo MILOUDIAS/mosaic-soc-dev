@@ -79,6 +79,9 @@ mosaic_need_riscv_tc() {
 # the 16 of CLKDIV). A design that fails at its N is refused. EFPGA_DIV is
 # then that N, which the firmware sets before it loads the design (with no
 # EFPGA_MACRO, what was asked, if anything: the reset value is 4).
+# EFPGA_DELAYS=<the --out of efpga_gen.py --delays> has nextpnr place and
+# route by that hardened fabric's pip delays at the slow corner, and print its
+# estimate of the design's clock: a guide, which the STA above confirms or not.
 # EFPGA_TIMING says, for the result line, how the design was timed, or that
 # it was not.
 mosaic_efpga_design() {
@@ -93,12 +96,13 @@ mosaic_efpga_design() {
   local gen=(python3 util/mosaic_gen/efpga_gen.py --fabric "$root/efpga" --out "$root/efpga_design"
              --shell "$EFPGA_DESIGN") more
   for more in ${EFPGA_MORE:-}; do gen+=(--shell "$more"); done
+  [ -z "${EFPGA_DELAYS:-}" ] || gen+=(--timed "$EFPGA_DELAYS")
   if command -v FABulous >/dev/null; then
     "${gen[@]}"
   else
     nix develop "$REPO#efpga" --option warn-dirty false --command "${gen[@]}"
   fi > "$log" 2>&1 || { sed -n '/^ERROR: /,$p' "$log" | head -n 20; echo "eFPGA compilation failed — see $log"; return 1; }
-  sed -n 's/^efpga_gen: \(.* logic cells\)$/###       \1/p' "$log"
+  sed -n 's/^efpga_gen: \(.* logic cells\|.* estimated at .*\)$/###       \1/p' "$log"
   if [ -z "${EFPGA_MACRO:-}" ]; then
     EFPGA_TIMING="not timed (no EFPGA_MACRO)${EFPGA_DIV:+, one cycle in $EFPGA_DIV}"
     return 0
@@ -153,6 +157,18 @@ sys.exit(1 if rep.blocking else 0)' "$EFPGA_MACRO" "$EFPGA_VIEWS" || return 1
   EFPGA_TIMING="timed at nine corners, $period ns, one cycle in $div, the window $window:"
   EFPGA_TIMING+=" setup $(sed -E 's/.* setup_ns=([^ ]+) .*/\1/' <<< "$line") ns,"
   EFPGA_TIMING+=" hold $(sed -E 's/.* hold_ns=([^ ]+) .*/\1/' <<< "$line") ns"
+  # The estimate against the STA, between flip-flops at the slow corner, the
+  # only paths nextpnr times: the estimate must not be the faster.
+  local estimated measured
+  estimated="$(sed -n "s/^efpga_gen: $name estimated at .* (\([0-9.]*\) ns) at .*/\1/p" "$log")"
+  measured="$(awk -F'\t' -v cycle="$div" -v period="$period" '$1 == "max_ss_125C_4v50" &&
+      $2 == "reg2reg" && $3 == "setup" { printf "%.1f", cycle * period - $6 }' "${errors%/*}/summary.tsv")"
+  if [ -n "$estimated" ] && [ -n "$measured" ]; then
+    EFPGA_TIMING+="; between flip-flops at ss, nextpnr estimated $estimated ns and the STA measured $measured ns"
+    awk -v e="$estimated" -v m="$measured" 'BEGIN { exit !(e < m) }' \
+      && echo "### WARNING: nextpnr's estimate of $name, $estimated ns, is faster than the STA's $measured ns"
+  fi
+  return 0
 }
 
 # The Mako templates mcu_gen renders, one path per line. The runners share this

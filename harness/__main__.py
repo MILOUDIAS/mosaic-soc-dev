@@ -983,6 +983,7 @@ def cmd_efpga(args):
     elif args.efpga_cmd == "run":
         result = efpga.run_design(args.design, config=args.config, test=args.test,
                                   more=args.more, macro=args.macro, layout=args.layout, div=args.div,
+                                  delays=args.delays,
                                   on_output=output)
     elif args.efpga_cmd == "macro":
         result = efpga.build_macro(preset=args.preset, on_output=output)
@@ -1828,6 +1829,9 @@ def main():
                                           "window's timing (mosaic efpga harden)")
     ef_run.add_argument("--div", type=int,
                         help="the fabric's clock at one cycle in DIV (default: the least that passes)")
+    ef_run.add_argument("--delays", help="the hardened fabric's pip delays (efpga_gen.py "
+                                          "--delays): place and route by them and print "
+                                          "nextpnr's estimate of the design's clock")
     ef_macro = ef_sub.add_parser(
         "macro", help="Harden the fabric tile by tile and stitch its macro (hours; physical)")
     ef_macro.add_argument("--preset", default="small",

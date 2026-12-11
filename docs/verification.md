@@ -90,7 +90,12 @@ about 9 hours, and the netlist bench 4 hours 15 minutes. `efpga_timed`, after `e
 one command on a user's design with that macro and layout, which times it before
 it runs at the least division of the fabric's clock it passes at, runs a chain
 of 24 LUTs that needs more than four cycles, and requires a design too slow at
-32 MHz with one cycle in four to be refused, about an hour. Each
+32 MHz with one cycle in four to be refused, about an hour. `efpga_delays`,
+after `efpga_netlist`, gives each pip of that macro its delay at the slow corner
+(`efpga_gen.py --delays`, about 7 minutes). It then runs `task_count` placed and
+routed by them, timed on the macro, in the demonstration SoC, and fails if
+nextpnr's estimate between flip-flops is faster than the STA's
+([efpga.md](efpga.md#delays-for-nextpnr)), about 70 minutes in all. Each
 step has a success marker that must
 appear in its log, and the script exits non-zero if any step fails. A step whose
 input is not in this checkout exits 77 and is reported as `SKIP`, never as a
@@ -103,13 +108,14 @@ scripts/run_sweep.sh --only efpga_netlist   # a step run only when named, in ful
 scripts/run_sweep.sh                        # everything else; logs under build/sweep/
 ```
 
-The gate-level step, `efpga_synth`, `efpga_netlist`, `efpga_block`, `efpga_block_soc`, `efpga_chip` and `efpga_timed` need the GF180MCU PDK
+The gate-level step, `efpga_synth`, `efpga_netlist`, `efpga_block`, `efpga_block_soc`, `efpga_chip`, `efpga_timed` and `efpga_delays` need the GF180MCU PDK
 clone on disk (`make -C flow/librelane clone-pdk`), the gate-level step also a
 hardened run; see below. The `efpga_*` steps enter `nix develop .#efpga` by themselves, and
 the first entry downloads its Python environment from PyPI
 ([reproducing.md](reproducing.md#the-efpga-shell)); `efpga_synth` also enters
 `nix develop .#physical`, `efpga_netlist` both `.#fabric` and `.#physical`, and
-`efpga_block`, `efpga_block_soc`, `efpga_chip` and `efpga_timed` `.#physical`.
+`efpga_block`, `efpga_block_soc`, `efpga_chip` and `efpga_timed` `.#physical`,
+and `efpga_delays` `.#fabric` and `.#physical`.
 `efpga_block_soc` and `efpga_chip` run `flow/librelane/scripts/efpga_harden.sh`,
 which generates the bundle of `configs/mosaic_block_efpga.yaml` first when none
 matches the current sources (a change to the generator or under `flow/` moves

@@ -59,6 +59,7 @@ removed from the project.
 import argparse
 import hashlib
 import json
+import math
 import os
 import re
 import shutil
@@ -230,6 +231,202 @@ api.fabric_stitching({name: Path(path) for name, path in job["macros"].items()},
 # fabric, every tile in it, is gated on the deck.
 STITCH_CONFIG = {"RT_MIN_LAYER": "Metal3"}
 ANTENNA_DECK = Path("gf180mcuD/libs.tech/klayout/tech/drc/rule_decks/antenna.drc")
+
+
+# The delay of each pip, at the corner that sets a design's speed: FABulous's
+# timing model (fabric_cad/timing_model), on each tile's netlist and extracted
+# parasitics, through the switch matrix multiplexer the pip selects. Its
+# parsers take GF180's files only through fabulous_netlist and fabulous_sdf.
+DELAY_CORNER = "max_ss_125C_4v50"
+DELAYS = _DRIVER + """
+sys.path.insert(0, job["gen"])
+from efpga_gen import fabulous_netlist, fabulous_sdf
+from fabulous.fabric_cad import gen_npnr_model
+from fabulous.fabric_cad.timing_model.FABulous_timing_model_interface import FABulousTimingModelInterface
+from fabulous.fabric_cad.timing_model.models import TimingModelConfig, TimingModelMode, TimingModelTileSourceFiles
+from fabulous.fabric_cad.timing_model.tools.sta_tools.opensta import OpenStaTool
+from fabulous.fabric_cad.timing_model.tools.synth_tools.yosys import YosysTool
+synthesize, analyse = YosysTool.synth_synthesize, OpenStaTool.sta_analyze
+def _synthesize(self):
+    synthesize(self)
+    if not self.is_gate_level:  # its own temporary netlist, never a tile's
+        self.netlist_path.write_text(fabulous_netlist(self.netlist_path.read_text()))
+def _analyse(self):
+    analyse(self)
+    self.sdf_path.write_text(fabulous_sdf(self.sdf_path.read_text()))
+YosysTool.synth_synthesize, OpenStaTool.sta_analyze = _synthesize, _analyse
+cells = pdk_root / pdk / "libs.ref" / "gf180mcu_fd_sc_mcu7t5v0"
+views = out / "views"
+config = TimingModelConfig(
+    project_dir=proj, pdk_name=pdk, mode=TimingModelMode.PHYSICAL,
+    liberty_files=[cells / "lib" / f"gf180mcu_fd_sc_mcu7t5v0__{job['library']}.lib"],
+    techmap_files=[Path(job["latch_map"])],
+    min_buf_cell_and_ports="gf180mcu_fd_sc_mcu7t5v0__buf_1 I Z",
+    tiehi_cell_and_port="gf180mcu_fd_sc_mcu7t5v0__tieh Z",
+    tielo_cell_and_port="gf180mcu_fd_sc_mcu7t5v0__tiel ZN",
+    synth_executable="yosys", sta_executable="sta",
+    custom_per_tile_source_files={tile: TimingModelTileSourceFiles(
+        netlist_file=views / f"{tile}.nl.v", rc_file=views / f"{tile}.spef")
+        for tile in job["tiles"]})
+model = FABulousTimingModelInterface(config, api.fabric)
+gen_npnr_model.writeNextpnrPipFile(fabric=api.fabric, outputFile=out / "pips.ns.txt",
+                                   delay_model=model)
+import networkx
+clock = {}
+for tile, tile_model in model.timing_models.items():  # for clock_arrival
+    graph = tile_model.hdlnx_tm_phys
+    at = networkx.single_source_dijkstra_path_length(graph.graph, "UserCLK", weight="weight") \
+        if "UserCLK" in graph.graph else {}
+    flops = [at[f"{inst}/CLK"] for inst, parts in graph.instances.items()
+             if f"{inst}/CLK" in at and any("__dff" in part.cell_name for part in parts)]
+    clock[tile] = {"through": at.get("UserCLKo"), "flops": max(flops, default=None)}
+(out / "clock.json").write_text(json.dumps(clock, indent=1, sort_keys=True))
+"""
+
+
+def clock_arrival(verilog, clock):
+    """When the fabric's clock reaches each tile's flip-flops, in ns after its
+    UserCLK pin, from the fabric's top (eFPGA.v, ``verilog``) and each tile
+    type's ``clock`` ({type: {"through", "flops"}}: from its UserCLK to its
+    UserCLKo, and to its latest flip-flop). A tile takes UserCLK from the pin
+    or from the UserCLKo of another tile, the next one down its column, so the
+    clock is later the further a tile is up the chain. {"X1Y4": ns}"""
+    parts = re.split(r"\bTile_(X\d+Y\d+)_(\w+)\s*\(", verilog)
+    source, kind = {}, {}
+    for tile, name, body in zip(parts[1::3], parts[2::3], parts[3::3]):
+        found = re.search(r"\.UserCLK\((\w+)\)", body.split(");", 1)[0])
+        if found:
+            source[tile], kind[tile] = found.group(1), name
+    tiles = {}
+
+    def tile_in(tile):  # at the tile's UserCLK
+        if tile not in tiles:
+            up = re.fullmatch(r"Tile_(X\d+Y\d+)_UserCLKo", source[tile])
+            if not up and source[tile] != "UserCLK":
+                raise RuntimeError(f"Tile {tile}: UserCLK from {source[tile]}")
+            through = up and clock[kind[up.group(1)]]["through"]
+            if up and through is None:
+                raise RuntimeError(f"Tile {up.group(1)}: no delay to its UserCLKo")
+            tiles[tile] = tile_in(up.group(1)) + through if up else 0.0
+        return tiles[tile]
+
+    return {tile: tile_in(tile) + (clock[kind[tile]]["flops"] or 0.0) for tile in source}
+
+
+def skewed(pips, arrival):
+    """``pips`` (pips.txt) with each pip from one tile to another made longer
+    by the time the clock reaches the first tile's flip-flops after the
+    second's (``arrival``, clock_arrival), when it does. A path from flop to
+    flop gains the clock skew its tiles see, which nextpnr does not know.
+    Northward pips stay as they are; the skew they save is left as margin.
+    ponytail: a tile timed alone drives no next tile, so LUT4AB gives 2.3 ns
+    from UserCLK to UserCLKo where the macro takes 4.4 a row at ss; the
+    estimate's margin over the STA covers it (docs/efpga.md, delays for
+    nextpnr). A load on UserCLKo, the next tile's, would close it."""
+    lines = []
+    for line in pips.splitlines():
+        fields = line.split(",")
+        if len(fields) == 6 and not line.startswith("#") and fields[0] != fields[2]:
+            late = arrival.get(fields[0], 0.0) - arrival.get(fields[2], 0.0)
+            fields[4] = repr(float(fields[4]) + max(0.0, late))
+        lines.append(",".join(fields))
+    return "".join(f"{line}\n" for line in lines)
+
+
+def fabulous_netlist(text):
+    """A netlist Yosys synthesized for FABulous 2.2.0's timing model, which
+    reads its SDF with sdf_timing: Yosys names a latch after its wire and type
+    (`\\Q$_DLATCH_P_`), and sdf_timing takes no `$`."""
+    return re.sub(r"\\\S+", lambda m: m[0].replace("$", "_"), text)
+
+
+def fabulous_sdf(text):
+    """OpenSTA's SDF as FABulous 2.2.0's timing model can read it, no faster.
+
+    sdf_timing (0.0.4) returns from each COND the list it is building and then
+    extends that list with itself, so the list doubles at every COND: a GF180
+    mux4 has 72 conditional arcs, and LUT4AB took 6 GB before it was stopped.
+    FABulous keeps one delay per pin pair, the last it reads. So each cell's
+    arcs, conditional or not, become one arc per pin pair at the largest delay
+    of any of them. The flip-flops' minimum PERIOD goes too: sdf_timing does
+    not take it, and it is no delay."""
+    out, worst, cond = [], None, False
+    for line in text.splitlines():
+        stripped = line.strip()
+        if stripped == "(CELL":
+            worst = None
+        elif stripped.startswith("(PERIOD "):
+            continue
+        elif stripped.startswith("(COND "):
+            cond = True
+            continue
+        arc = re.match(r"\(IOPATH (\S+) (\S+) ", stripped)
+        if cond and not arc:
+            raise RuntimeError(f"SDF: a COND without its IOPATH: {stripped}")
+        cond = False
+        if not arc:
+            out.append(line)
+            continue
+        if worst is None:  # the cell's first arc: its arcs go here
+            worst = {}
+            out.append(worst)
+        values = [float(v) for v in re.findall(r"-?\d+(?:\.\d+)?", stripped[arc.end():])]
+        if not values:
+            raise RuntimeError(f"SDF: an arc without a delay: {stripped}")
+        worst[arc.groups()] = max(values + [worst.get(arc.groups(), values[0])])
+    return "".join(f"{line}\n" if isinstance(line, str) else "".join(
+        f"    (IOPATH {a} {b} ({d:g}::{d:g}) ({d:g}::{d:g}))\n" for (a, b), d in line.items())
+        for line in out)
+
+
+def delays(run, out, pdk_root=GF180, environ=None):
+    """The fabric's pips with their delays at DELAY_CORNER for nextpnr, from the
+    tiles of the macro stitched in ``run`` (stitch), in ``out``: pips.txt, the
+    fabric's own with each delay rounded up to a whole PIP_NS, beside pips.ns.txt
+    with the model's nanoseconds, and manifest.json. The PDK clone must not
+    change. {"pips", "min_ns", "max_ns"}"""
+    run, out, pdk_root = Path(run).resolve(), Path(out).resolve(), Path(pdk_root).resolve()
+    manifest = json.loads((run / "manifest.json").read_text())
+    if not manifest.get("fabric_macro", {}).get("clean"):
+        raise RuntimeError(f"{run}: not a clean stitched macro (efpga_gen.py --stitch)")
+    for path, sha in manifest["inputs"].items():  # the fabric's, and its tile runs'
+        if path.endswith("manifest.json") and (
+                not (REPO / path).is_file() or _sha256(REPO / path) != sha):
+            raise RuntimeError(f"{run}: {path} changed since it was stitched")
+    fabric = Path(manifest["fabric"]["path"])
+    python, tools, env, pdk_state = _macro_flows(fabric, out, pdk_root, environ)
+    library, wires = DELAY_CORNER.split("_", 1)[1], DELAY_CORNER.split("_", 1)[0]
+    (out / "views").mkdir()
+    for tile, views in manifest["tile_macros"].items():  # copies: FABulous writes beside them
+        shutil.copyfile(Path(views) / "nl" / f"{tile}.nl.v", out / "views" / f"{tile}.nl.v")
+        shutil.copyfile(Path(views) / "spef" / wires / f"{tile}.{wires}.spef",
+                        out / "views" / f"{tile}.spef")
+    job = {"tiles": sorted(manifest["tile_macros"]), "library": library,
+           "gen": str(Path(__file__).resolve().parent),
+           "latch_map": str(REPO / "flow" / "librelane" / "scripts" / "gf180_latch_map.v")}
+    _run([python, "-c", DELAYS, str(out / "proj"), "gf180mcuD", str(pdk_root), str(out),
+          json.dumps(job)], env, out / "delays.log", cwd=out / "proj")
+    if _git_state(pdk_root) != pdk_state:
+        raise RuntimeError(f"{pdk_root}: the timing model changed the PDK clone")
+    arrival = clock_arrival((fabric / "proj" / "Fabric" / "eFPGA.v").read_text(),
+                            json.loads((out / "clock.json").read_text()))
+    lines, found = [], []
+    for line in skewed((out / "pips.ns.txt").read_text(), arrival).splitlines():
+        fields = line.split(",")
+        if len(fields) == 6 and not line.startswith("#"):
+            found.append(float(fields[4]))
+            fields[4] = str(max(1, math.ceil(found[-1] / PIP_NS - 1e-9)))
+        lines.append(",".join(fields))
+    (out / "pips.txt").write_text("\n".join(lines) + "\n")
+    if _routing((fabric / "proj" / ".FABulous" / "pips.txt").read_text()) != _routing(
+            (out / "pips.txt").read_text()):
+        raise RuntimeError(f"{out}/pips.txt: not the routing of {fabric}")
+    _manifest(out, [run / "manifest.json"], tools, manifest["geometry"], {}, [out / "pips.txt"],
+              fabric=manifest["fabric"], corner=DELAY_CORNER,
+              clock_ns={tile: round(ns, 3) for tile, ns in sorted(arrival.items())},
+              macro={"path": str(run), "manifest_sha256": _sha256(run / "manifest.json")},
+              pdk={"path": str(pdk_root), "rev": pdk_state[0].strip(), "variant": "gf180mcuD"})
+    return {"pips": len(found), "min_ns": min(found), "max_ns": max(found)}
 
 
 def _git_state(path):
@@ -418,6 +615,39 @@ def _place(design, argv, env, log):
     lc = utilisation(log.read_text()).get("FABULOUS_LC")
     if lc:
         print(f"efpga_gen: {design} uses {lc[0]} of {lc[1]} logic cells", flush=True)
+
+
+# nextpnr 0.9 (generic/viaduct/fabulous/fabulous.cc) takes from a fabric only
+# its BELs and its pips, from FAB_ROOT/.FABulous/bel.v2.txt and pips.txt, each
+# pip's delay a whole number of PIP_NS. A cell's delays are fixed in its code:
+# a LUT 3.0 ns, a flip-flop's setup 2.5 and clock to output 1.0. FABulous
+# writes every pip as 8, 0.4 ns, which puts task_count at 33 MHz where the
+# hardened fabric runs it at 10 (docs/efpga.md).
+PIP_NS = 0.05
+
+
+def _routing(text):
+    """The pips of a pips.txt without their delays: the fabric's routing."""
+    return [",".join(f[:4] + f[5:]) if len(f := line.split(",")) == 6 else line
+            for line in text.splitlines() if line and not line.startswith("#")]
+
+
+def timed_root(proj, delays, root):
+    """A FAB_ROOT for nextpnr in ``root``: the BELs of the fabric of ``proj``
+    and the pips of ``delays`` (the --out of --delays), which must be this
+    fabric's routing, pip for pip, with only their delays changed."""
+    own, timed = ((path / "pips.txt").read_text() for path in (proj / ".FABulous", delays))
+    if _routing(own) != _routing(timed):
+        raise RuntimeError(f"{delays}: the delays of another fabric's routing")
+    (root / ".FABulous").mkdir(parents=True)
+    shutil.copyfile(proj / ".FABulous" / "bel.v2.txt", root / ".FABulous" / "bel.v2.txt")
+    (root / ".FABulous" / "pips.txt").write_text(timed)
+
+
+def estimate(log):
+    """nextpnr's last "Max frequency" of a clock, after routing: (clock, MHz), or None."""
+    found = re.findall(r"Max frequency for clock +'([^']+)': ([\d.]+) MHz", log)
+    return (found[-1][0], float(found[-1][1])) if found else None
 
 
 def _sha256(path):
@@ -686,12 +916,13 @@ def _manifest(out, sources, tools, geometry, tags, files, **extra):
     return manifest
 
 
-def generate(preset, out, designs=(), environ=None):
+def generate(preset, out, designs=(), environ=None, delays=None):
     """Generate the fabric of ``preset`` into ``out``, and one bitstream for
     each (design, wrapper) pair of ``designs``; a wrapper None means the shell
-    (shell_wrapper)."""
+    (shell_wrapper). ``delays``: placed and routed with them (_compile)."""
     out, preset = Path(out).resolve(), Path(preset).resolve()
     designs, inputs = _designs(designs)
+    delays, timing = _delays(delays)
     tools, env = _prepare(out, [preset, *inputs], environ)
 
     proj = out / "proj"
@@ -733,17 +964,20 @@ def generate(preset, out, designs=(), environ=None):
     (out / "efpga_inst.vh").write_text(inst.group(0))
     files += [top, out / "efpga_inst.vh"]  # hashed, not in fabric.f
 
-    tags = _compile(proj, geometry, inst.group(0), out, designs, env, files, preset)
-    return _manifest(out, [preset, *inputs], tools, geometry, tags, files)
+    tags, estimates = _compile(proj, geometry, inst.group(0), out, designs, env, files, preset,
+                               delays)
+    return _manifest(out, [preset, *inputs], tools, geometry, tags, files,
+                     **_timing(timing, estimates))
 
 
-def compile_designs(fabric, out, designs, environ=None):
+def compile_designs(fabric, out, designs, environ=None, delays=None):
     """One bitstream for each design of ``designs``, as generate() makes them,
     for the fabric an earlier run made in ``fabric``: for instance the one in a
     SoC's bundle (soc_fabric). ``out`` then holds bitstream/, load_order/ and a
     manifest.json that names that fabric."""
     fabric, out = Path(fabric).resolve(), Path(out).resolve()
     designs, inputs = _designs(designs)
+    delays, timing = _delays(delays)
     if not (fabric / "manifest.json").is_file() or not (fabric / "proj").is_dir():
         raise RuntimeError(f"{fabric}: not a fabric this script generated")
     if fabric == out or fabric in out.parents or out in fabric.parents:
@@ -751,18 +985,43 @@ def compile_designs(fabric, out, designs, environ=None):
     tools, env = _prepare(out, inputs, environ)
     geometry = json.loads((fabric / "manifest.json").read_text())["geometry"]
     files = []
-    tags = _compile(fabric / "proj", geometry, (fabric / "efpga_inst.vh").read_text(), out,
-                    designs, env, files, fabric)
+    tags, estimates = _compile(fabric / "proj", geometry, (fabric / "efpga_inst.vh").read_text(),
+                               out, designs, env, files, fabric, delays)
     return _manifest(out, inputs, tools, geometry, tags, files, fabric={
-        "path": str(fabric), "manifest_sha256": _sha256(fabric / "manifest.json")})
+        "path": str(fabric), "manifest_sha256": _sha256(fabric / "manifest.json")},
+        **_timing(timing, estimates))
 
 
-def _compile(proj, geometry, inst, out, designs, env, files, label):
+def _delays(delays):
+    """(the --out of --delays resolved, its manifest), or (None, None)."""
+    if not delays:
+        return None, None
+    delays = Path(delays).resolve()
+    if not (delays / "pips.txt").is_file() or not (delays / "manifest.json").is_file():
+        raise RuntimeError(f"{delays}: not the --out of efpga_gen.py --delays")
+    return delays, json.loads((delays / "manifest.json").read_text())
+
+
+def _timing(timing, estimates):
+    """The manifest's record of the delays a run placed with, and their estimates."""
+    return {"delays": {"macro": timing["macro"], "corner": timing["corner"],
+                       "pips_sha256": timing["outputs"]["pips.txt"]},
+            "estimates": estimates} if timing else {}
+
+
+def _compile(proj, geometry, inst, out, designs, env, files, label, delays=None):
     """Compile ``designs`` for the fabric of ``proj`` into ``out``; returns their
-    tags, and appends what it writes to ``files``."""
-    tags = {}
+    tags and, with ``delays`` (the --out of --delays), nextpnr's estimate of each
+    clock from them ({design: {"clock", "mhz", "corner"}}), and appends what it
+    writes to ``files``."""
+    tags, estimates = {}, {}
     if not designs:
-        return tags
+        return tags, estimates
+    root, corner = proj, None
+    if delays:
+        root = out / "nextpnr_root"
+        timed_root(proj, delays, root)
+        corner = json.loads((delays / "manifest.json").read_text())["corner"]
     spec = str(proj / ".FABulous" / "bitStreamSpec.bin")
     cells = [line.split(",") for line in
              (proj / ".FABulous" / "bel.txt").read_text().splitlines()
@@ -797,9 +1056,16 @@ def _compile(proj, geometry, inst, out, designs, env, files, label):
               f"synth_fabulous -top top_wrapper -json {stem}.json "
               f"-extra-plib {proj}/user_design/custom_prims.v",
               str(wrapper), str(design)], env, Path(f"{stem}.yosys.log"))
+        # With delays, a clock under nextpnr's 12 MHz target is an estimate
+        # to print, not a failure: the STA on the macro decides.
         _place(design.stem, ["nextpnr-generic", "--uarch", "fabulous", "--json", f"{stem}.json",
-                             "-o", f"fasm={stem}.fasm"], {**env, "FAB_ROOT": str(proj)},
-               Path(f"{stem}.nextpnr.log"))
+                             "-o", f"fasm={stem}.fasm"] + ["--timing-allow-fail"] * bool(delays),
+               {**env, "FAB_ROOT": str(root)}, Path(f"{stem}.nextpnr.log"))
+        found = delays and estimate(Path(f"{stem}.nextpnr.log").read_text())
+        if found:
+            estimates[design.stem] = {"clock": found[0], "mhz": found[1], "corner": corner}
+            print(f"efpga_gen: {design.stem} estimated at {found[1]:.2f} MHz "
+                  f"({1000 / found[1]:.1f} ns) at {corner}", flush=True)
         # The tag names the design in the fabric's own latches, where the
         # loader finds it after a reset; an unload stream must carry it.
         fasm = Path(f"{stem}.fasm").read_text()
@@ -822,7 +1088,7 @@ def _compile(proj, geometry, inst, out, designs, env, files, label):
         for name, stream in ((stem, words), (f"{stem}.unload", unload)):
             Path(f"{name}.hex").write_text("".join(f"{word:08x}\n" for word in stream))
         files += [Path(f"{stem}{ext}") for ext in (".bin", ".hex", ".unload.bin", ".unload.hex")]
-    return tags
+    return tags, estimates
 
 
 def preset_pads(preset):
@@ -868,6 +1134,10 @@ def main():
     fabric.add_argument("--preset", help="configs/efpga/<name>.csv: generate its fabric")
     fabric.add_argument("--fabric", help="the directory of a fabric this script generated "
                         "(a SoC's: <bundle>/generated/efpga): compile the designs for it")
+    fabric.add_argument("--delays", metavar="RUN",
+                        help="the --out of --stitch: the delay of each pip of its fabric at "
+                        f"{DELAY_CORNER}, from its tiles' netlists and parasitics, for "
+                        "nextpnr (--timed; `nix develop .#fabric`)")
     fabric.add_argument("--check-tools", action="store_true",
                         help="check the pinned tools as a run would, print them as JSON "
                         "(./mosaic doctor --efpga)")
@@ -886,6 +1156,9 @@ def main():
     parser.add_argument("--shell", action="append", default=[],
                         help="user design bound by the shell (docs/efpga.md): a module named "
                         "after its file, whose ports are among SHELL's; repeatable")
+    parser.add_argument("--timed", metavar="DELAYS",
+                        help="place and route the designs with these delays (the --out of "
+                        "--delays) and print nextpnr's estimate of each clock")
     args = parser.parse_args()
     if args.check_tools:
         try:
@@ -904,7 +1177,16 @@ def main():
         parser.error("--harden and --stitch take --fabric and no design")
     if args.harden and args.stitch:
         parser.error("--harden and --stitch are separate runs")
+    if args.delays and (designs or args.timed):
+        parser.error("--delays takes no design")
+    if args.timed and not designs:
+        parser.error("--timed places designs: give one")
     try:
+        if args.delays:
+            result = delays(args.delays, args.out)
+            print(f"efpga_gen: {args.out}/pips.txt, {result['pips']} pips at {DELAY_CORNER}, "
+                  f"{result['min_ns']} to {result['max_ns']} ns")
+            return 0
         if args.stitch:
             result = stitch(args.fabric, args.out, args.stitch)
             print(f"efpga_gen: fabric {'clean' if result['clean'] else 'NOT CLEAN'} "
@@ -919,9 +1201,9 @@ def main():
                          else result["error"]))
             return 0 if all(result["clean"] for result in results.values()) else 1
         if args.fabric:
-            manifest = compile_designs(args.fabric, args.out, designs)
+            manifest = compile_designs(args.fabric, args.out, designs, delays=args.timed)
         else:
-            manifest = generate(args.preset, args.out, designs)
+            manifest = generate(args.preset, args.out, designs, delays=args.timed)
     except (RuntimeError, OSError) as err:
         print(f"ERROR: {err}", file=sys.stderr)
         return 1

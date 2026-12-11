@@ -99,11 +99,12 @@ tasks through the TDU. The configuration key `soc.efpga` puts it in the SoC:
 | The firmware and the runner of the SoC test | `tb/mosaic_soc/prog_efpga/`, `tb/mosaic_soc/run_efpga.sh` |
 | The synthesis for GF180MCU | `flow/librelane/scripts/efpga_synth.sh`, `gf180_latch_map.v` |
 | The hardening for GF180MCU: every tile type of `small` and the stitched fabric macro, whose netlist the two benches simulate, whose top's wiring matches the RTL's, and its static timing | `efpga_gen.py --harden` and `--stitch`, `nix develop .#fabric`; `EFPGA_NETLIST` of `tb/efpga/run.sh` and `run_wrapper.sh`; `tb/efpga/check_wiring.py`; `tb/efpga/run_netlist.sh`; `flow/librelane/scripts/efpga_sta.sh` |
+| Each pip's delay on the hardened fabric, by which nextpnr places and routes a design and estimates its clock ([delays for nextpnr](#delays-for-nextpnr)) | `efpga_gen.py --delays` (`nix develop .#fabric`) and `--timed`; `EFPGA_DELAYS` of `run_fw.sh`; `./mosaic efpga run --delays` |
 | The wrapper and the macro hardened as one block, its timing and its bench | `flow/librelane/scripts/efpga_block.sh`, `efpga_block_sta.sh`; `tb/efpga/run_block.sh`, `tb_efpga_block.sv` |
 | Block A's SoC with the fabric, its RTL test, and the same hardening, timing and bench with the macro in it | `configs/mosaic_block_efpga.yaml`, `flow/librelane/experimental/mosaic_block_efpga.sv`; `EFPGA_DESIGN` of `tb/mosaic_soc/run_generic.sh`; `efpga_block.sh` with a SoC configuration, `gen_filelist.py --efpga-macro`; `tb/efpga/run_soc_block.sh`, `tb_efpga_soc.sv` |
 | The same SoC with its own GF180MCU pad ring and a wafer.space 1x1 slot | `flow/librelane/experimental/mosaic_chip_efpga.sv`, `chip.sdc`, `pdn_chip.tcl`; `flow/librelane/slots/slot_1x1_efpga.yaml`; `EFPGA_CHIP` of `efpga_block.sh`; pad models in `tb/efpga/gf180_pads.sv` |
 | One command for the eFPGA's jobs, and its checks | `./mosaic efpga new`, `check`, `prove`, `run`, `macro`, `harden` (`harness/skills/efpga.py`); `./mosaic flow-preflight efpga`; `flow/librelane/scripts/efpga_harden.sh` |
-| The regression steps | `efpga_fabric`, `efpga_wrapper`, `efpga_powerup`, `efpga_diff`, `efpga_equiv`, `efpga_soc`, `efpga_design`, `efpga_log`, `efpga_floonoc`, `efpga_serv`, `efpga_medium`, `efpga_task`, `efpga_irq`, `efpga_blocka`, `efpga_synth`, and `efpga_netlist`, `efpga_diff_netlist`, `efpga_block`, `efpga_block_soc`, `efpga_chip` and `efpga_timed`, run only when named, in `scripts/run_sweep.sh` |
+| The regression steps | `efpga_fabric`, `efpga_wrapper`, `efpga_powerup`, `efpga_diff`, `efpga_equiv`, `efpga_soc`, `efpga_design`, `efpga_log`, `efpga_floonoc`, `efpga_serv`, `efpga_medium`, `efpga_task`, `efpga_irq`, `efpga_blocka`, `efpga_synth`, and `efpga_netlist`, `efpga_diff_netlist`, `efpga_block`, `efpga_block_soc`, `efpga_chip`, `efpga_timed` and `efpga_delays`, run only when named, in `scripts/run_sweep.sh` |
 
 Block A's SoC with the fabric of `small` as a macro has a layout that is clean in
 every signoff check and accepted by MOSAIC's PPA gate, on which the designs meet
@@ -361,6 +362,11 @@ window is an estimate. The macro must be of the bundle's fabric, the same RTL,
 geometry and tools, which `efpga_timing.py` checks. Without `EFPGA_MACRO` the
 result line says that the design was not timed. `run_generic.sh` takes the same
 two variables; `mosaic_efpga_design` in `tb/tools.sh` does this for both.
+`EFPGA_DELAYS=<the --out of efpga_gen.py --delays>` has nextpnr place and route
+the design by the hardened fabric's delays and print its estimate
+(`task_count estimated at 8.79 MHz (113.8 ns) at max_ss_125C_4v50`). With
+`EFPGA_MACRO`, the result line adds the STA's path between flip-flops beside it
+([delays for nextpnr](#delays-for-nextpnr)).
 
 ```bash
 EFPGA_MACRO=build/efpga_netlist/fabric EFPGA_VIEWS=flow/librelane/experimental/final_block_efpga \
@@ -1687,6 +1693,8 @@ out: +95.11 at one cycle in four, 104.9 ns, since 2026-11-07):
 Each design's numbers hold for its own placement: nextpnr knows none of this, and
 another design can fail. So the one-command flow runs this check on each user
 design when it is given the macro (`EFPGA_MACRO`, [A user's design](#a-users-design)).
+With the macro's delays ([delays for nextpnr](#delays-for-nextpnr)) nextpnr places
+by them, but the check still decides.
 
 The sweep step `efpga_netlist` requires all three designs to pass, after a run at
 `EFPGA_STA_DIV=1` has failed hold on `bus_regs`.
@@ -1698,6 +1706,97 @@ scripts import); LibreLane, loguru and FABulous's pure-Python modules on the
 the `klayout` wheel; a `python3` that is FABulous's interpreter, for
 LibreLane's own helper scripts; FABulous's settings built without validation,
 which would enable a PDK through ciel; and Magic DRC unconditional.
+
+### Delays for nextpnr
+
+```bash
+nix develop .#fabric --command python3 util/mosaic_gen/efpga_gen.py \
+    --delays build/efpga_netlist/fabric --out build/efpga_netlist/delays
+./mosaic efpga run my_design.v --delays build/efpga_netlist/delays --macro build/efpga_netlist/fabric
+```
+
+nextpnr 0.9 reads two files of a fabric, its BELs and its pips
+(`.FABulous/bel.v2.txt` and `pips.txt`, `generic/viaduct/fabulous/fabulous.cc`).
+Each pip's delay is a whole number of 0.05 ns. FABulous writes 8 for every pip,
+0.4 ns, and nextpnr's code fixes a LUT at 3.0 ns, a flip-flop's setup at 2.5 and
+its clock to output at 1.0. With those, nextpnr put `task_count` at 33 MHz where
+the hardened fabric runs it at 11.
+
+`efpga_gen.py --delays RUN` gives each pip the delay of the hardened fabric
+stitched in `RUN`, at `max_ss_125C_4v50`. It runs FABulous 2.2.0's timing model
+(`fabric_cad/timing_model`, physical mode) in the fabric shell, on copies of each
+tile's netlist and slow-corner parasitics, with GF180MCU's slow library. The model
+times each pip through the switch matrix multiplexer it selects. On `small`, 18,500
+pips take 7 minutes and 0.6 GB. Inside a tile a pip costs from 0.001 to 16.2 ns,
+median 5.1; the 128 pips into a LUT input have a median of 3.5. Between abutted
+tiles, a pip costs 0.001 ns. Three corrections make the model usable on
+GF180MCU, all in `efpga_gen.py`:
+
+- **One arc per pin pair** (`fabulous_sdf`). The model reads OpenSTA's SDF with
+  `sdf_timing` 0.0.4, which returns from each `COND` the list it is building and
+  then extends that list with itself. The list doubles at every conditional
+  arc. A `mux4_1` has 72 such arcs, and the first try at LUT4AB was stopped
+  after 17 minutes at 6.4 GB. The model also keeps one delay per pin pair,
+  the last it reads. So each cell's arcs, conditional or not, become one arc per
+  pin pair at the largest delay of any of them: 3 s and 48 MB for LUT4AB. The
+  flip-flops' minimum `PERIOD` goes too, since `sdf_timing` cannot parse it.
+- **Latch names** (`fabulous_netlist`). Yosys names a latch after its wire and type
+  (`\Q$_DLATCH_P_`), and `sdf_timing` takes no `$`.
+- **Clock skew** (`clock_arrival`, `skewed`). nextpnr does not time the clock. A
+  tile takes `UserCLK` from the tile below it, so the clock reaches each row up a
+  column later: 4.4 ns a row at ss. `bus_regs`'s worst path drops two rows,
+  which costs it 8.9 of its 55.1 ns. Without this correction nextpnr estimated
+  53.6 ns. The model measures each tile type's delay from `UserCLK` to `UserCLKo`
+  and to its latest flip-flop (`clock.json`). It follows `eFPGA.v`'s chain to the
+  clock's arrival at each tile (`clock_ns` in the manifest). A pip from one tile
+  to another then costs the time by which the first tile's clock comes after the
+  second's, if it does. Every such pip moves one tile, so along any path these
+  additions sum to at least the skew the tiles see. Pips toward a later clock
+  stay as they are.
+
+`pips.txt` holds the fabric's own pips with these delays, each rounded up to a
+whole 0.05 ns. `pips.ns.txt` holds the model's nanoseconds before the skew. The run
+refuses a macro that is not clean, or one with a changed input manifest, the
+fabric's or a tile run's. It refused `fabric_m3`, whose tiles were hardened again
+on 2026-12-03. It also refuses pips that are not the fabric's routing, and a run
+that changes the PDK clone. `./mosaic efpga macro` (`tb/efpga/run_netlist.sh`)
+writes them after the stitch.
+
+`efpga_gen.py --timed DELAYS` places and routes with them. It gives nextpnr a
+`FAB_ROOT` of the fabric's BELs and those pips. A clock under nextpnr's 12 MHz
+target is reported, not a failure (`--timing-allow-fail`). The run prints
+nextpnr's last estimate after routing and records it in the manifest
+(`estimates`). In the one-command flow, `EFPGA_DELAYS` (`--delays` of
+`./mosaic efpga run`) does this. With `EFPGA_MACRO`, the result line also shows
+the estimate beside the STA's own path between flip-flops at ss. A
+`### WARNING` follows if the estimate is the faster of the two.
+
+On the macro of 2026-12-03 at one cycle in four of 50 ns, between flip-flops at ss
+(2026-12-10):
+
+| Design | nextpnr, 0.4 ns pips | With the delays | Its STA | Fabric's shortest clock, untimed placement | The same, placed with the delays |
+|---|---|---|---|---|---|
+| `counter8_en` | 18.4 ns | 73.6 ns | 65.3 ns | 60.9 ns | 65.3 ns |
+| `bus_regs` | 15.7 ns | 59.1 ns | 53.0 ns | 125.5 ns (N 3) | 94.9 ns (N 2) |
+| `task_count` | 30.2 ns | 113.8 ns | 90.4 ns | 174.5 ns (N 4) | 154.3 ns (N 4) |
+| `shell_regs` | — | 48.4 ns | 43.1 ns | 142.3 ns (N 3), an earlier compile | 114.8 ns (N 3) |
+
+- The estimate is 12 to 26 % above the STA, never below. The STA still decides.
+  The 0.4 ns pips made each design 3 to 3.5 times too fast.
+- The shortest clock covers the window, whose paths nextpnr does not time. Its
+  pads are cells without delays. Placed with the delays, the window's paths still
+  shorten: `bus_regs` runs at one cycle in two instead of three.
+  `counter8_en`, which has no window, came out 7 % slower.
+- A tile timed alone drives nothing outside itself. Alone, LUT4AB measures 2.3 ns
+  from `UserCLK` to `UserCLKo`; in the macro its `buf_1` drives the next tile's
+  two `clkbuf_16` and takes 4.4 ns a row. So the skew the delays add is about
+  half the real skew, and the margin covers the rest. A load on each tile's
+  outputs, the next tile's, would close this.
+- The cells' delays stay nextpnr's. Only `max_ss_125C_4v50` is computed.
+
+The sweep step `efpga_delays`, run only when named, computes the delays from the
+macro of `efpga_netlist`. It then runs `task_count` placed with them, timed on the
+macro, in the demonstration SoC, and fails on the warning.
 
 ### The wrapper and the macro as one block
 

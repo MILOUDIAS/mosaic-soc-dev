@@ -170,6 +170,7 @@ def run_design(design: str, *, config: str = DEFAULT_CONFIG,
                test: Optional[str] = None, more: Sequence[str] = (),
                macro: Optional[str] = None,
                layout: Optional[str] = None, div: Optional[int] = None,
+               delays: Optional[str] = None,
                runner: Optional[FlowRunner] = None,
                on_output: Optional[Callable[[str], None]] = None) -> SkillResult:
     """A design for the shell of the SoC's fabric, run by the SoC's firmware.
@@ -179,7 +180,8 @@ def run_design(design: str, *, config: str = DEFAULT_CONFIG,
     tb/mosaic_soc/run_generic.sh, whose hart 0 checks the design's window word 0
     (tb/efpga/shell_regs.v) and takes no user check. `more` are designs the
     check loads itself (EFPGA_MORE of run_fw.sh), untimed."""
-    design, config, test, macro, layout = (_abs(p) for p in (design, config, test, macro, layout))
+    design, config, test, macro, layout, delays = (
+        _abs(p) for p in (design, config, test, macro, layout, delays))
     more = [_abs(m) for m in more]
     errors = []
     for path in [design] + more:
@@ -205,6 +207,8 @@ def run_design(design: str, *, config: str = DEFAULT_CONFIG,
         errors.append("--layout is the SoC's layout with a macro: give --macro")
     if div is not None and not 1 <= div <= 16:
         errors.append(f"--div {div}: the fabric's clock is one cycle in 1 to 16")
+    if delays and not (Path(delays) / "pips.txt").is_file():
+        errors.append(f"--delays {delays}: not the --out of efpga_gen.py --delays")
     rep = Preflight(stage="efpga")
     if macro:
         check_efpga_macro(Path(macro).resolve(), rep, current=False)
@@ -218,7 +222,7 @@ def run_design(design: str, *, config: str = DEFAULT_CONFIG,
     env = {"EFPGA_DESIGN": _abs(design)}
     for key, value in (("EFPGA_TEST", _abs(test)), ("EFPGA_MACRO", _abs(macro)),
                        ("EFPGA_VIEWS", _abs(layout)),
-                       ("EFPGA_DIV", str(div) if div else None),
+                       ("EFPGA_DIV", str(div) if div else None), ("EFPGA_DELAYS", delays),
                        ("EFPGA_MORE", " ".join(more))):
         if value:
             env[key] = value

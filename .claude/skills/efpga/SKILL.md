@@ -40,6 +40,11 @@ passes only on each runner's verdict line, never on an exit code.
     --macro build/efpga_netlist/fabric \
     --layout flow/librelane/experimental/final_mosaic_block_efpga
 
+# Placed and routed by the hardened fabric's pip delays at ss, with nextpnr's
+# estimate of the clock between flip-flops (`efpga macro` writes the delays):
+./mosaic efpga run my_design.v --delays build/efpga_netlist/delays \
+    --macro build/efpga_netlist/fabric
+
 # Physical, hours, a person runs them (MOSAIC_AGENT_TOOL=1 is refused):
 ./mosaic efpga macro                                   # ~4.5 h: tiles, stitch, timing, wiring, netlist benches
 ./mosaic efpga macro --preset medium                   # ~3.5 h: tiles, stitch, timing, wiring
@@ -61,7 +66,7 @@ passes only on each runner's verdict line, never on an exit code.
 | `prove` | `tb/efpga/run_equiv.sh` (flow `efpga-equiv`) | `TB PASS equiv=` |
 | `run`, a SoC with SRAM | `tb/mosaic_soc/run_fw.sh` (flow `tb-soc-fw`) | `EXIT SUCCESS` |
 | `run`, a SoC without SRAM (Block A) | `tb/mosaic_soc/run_generic.sh` (flow `tb-soc-generic`); no `--test` | `EXIT SUCCESS` |
-| `macro` | `tb/efpga/run_netlist.sh` (flow `efpga-macro`), writes `build/efpga_netlist/fabric` | `TB PASS netlist=` |
+| `macro` | `tb/efpga/run_netlist.sh` (flow `efpga-macro`), writes `build/efpga_netlist/fabric` and its pip delays `build/efpga_netlist/delays` | `TB PASS netlist=` |
 | `harden` | `flow/librelane/scripts/efpga_harden.sh` (flow `efpga-harden`): layout, the bench designs timed on it, its netlist bench | `TB PASS block=` |
 
 A design that `does not fit the fabric` names what it needs against what the
@@ -70,7 +75,13 @@ preset has: make it smaller or use a larger preset (`--preset medium` for
 
 A design `run` refuses to time (`### RESULT: refused`) fails setup or hold at
 its clock division. Ask for a larger one with `--div`, up to 16, or shorten the
-design's paths.
+design's paths. `--delays` makes nextpnr place by the fabric's timing, which
+shortened `bus_regs`'s paths from one cycle in three to one in two.
+
+nextpnr's estimate (`<design> estimated at <MHz>`) covers paths between
+flip-flops only, never the window's. The STA decides. `### WARNING: nextpnr's
+estimate ... is faster than the STA's` means the delays missed something:
+report it with both numbers, and trust the STA.
 
 ## What it refuses before running, and what each cost
 
@@ -83,6 +94,7 @@ design's paths.
 | `--resume` of a layout made from other inputs (its `efpga_inputs.json` beside the final views: configuration, sources, headers, the macro's liberty and views, the flow's files), or of one that records none | a shutdown stopped the chip's netlist bench on 2026-11-25, 4 h in, after a 9-hour layout |
 | `--test` on a SoC without SRAM | `run_generic.sh` checks window word 0 only |
 | `--more` without `--test`, or with `--macro` | the check loads those designs, and nothing times them |
+| `--delays` that are not the `--out` of `efpga_gen.py --delays`; then, in the compile, delays of another fabric's routing | delays only describe the fabric whose pips they hold |
 | no GF180MCU PDK | `make -C flow/librelane clone-pdk` |
 
 It does not refuse a missing RTL bundle: `efpga_harden.sh` generates it and

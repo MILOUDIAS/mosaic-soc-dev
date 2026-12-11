@@ -211,7 +211,12 @@ eFPGA ([efpga.md](efpga.md)):
   layout, a chain of 24 LUTs at one in 10, and `task_count` held at one in 4 at
   32 MHz is refused on setup (sweep step `efpga_timed`, run only when named;
   2026-11-08). A path longer than 16 cycles of the fabric cannot run: a chain of
-  40 LUTs needs all 16 at ss. The command
+  40 LUTs needs all 16 at ss. Given the macro's pip delays (`--delays`), nextpnr
+  places and routes by the hardened fabric's timing and estimates the design's
+  clock. On four designs on 2026-12-10, between flip-flops at ss, the estimate
+  came out 12 to 26 % above the STA, never below. The window's paths are not in
+  the estimate, and the STA still decides. Placed this way, `bus_regs` meets one
+  cycle in two instead of three (sweep step `efpga_delays`, run only when named). The command
   from a user's Verilog to a simulation shows that the design works only as far as the user's own
   check (`EFPGA_TEST`) tests it.
 - **The macro of `medium` is not simulated whole.** Hardened on 2026-12-04

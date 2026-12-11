@@ -83,6 +83,7 @@ STEPS=(
   "efpga_block_soc|^TB PASS block=mosaic_block_efpga |flow/librelane/scripts/efpga_harden.sh build/efpga_netlist/fabric block_efpga configs/mosaic_block_efpga.yaml"
   "efpga_chip|^TB PASS block=mosaic_chip_efpga |EFPGA_CHIP=flow/librelane/slots/slot_1x1_efpga.yaml flow/librelane/scripts/efpga_harden.sh build/efpga_netlist/fabric chip_efpga configs/mosaic_block_efpga.yaml"
   "efpga_timed|^### RESULT: EXIT SUCCESS.*, shell_regs.v loaded in the eFPGA and checked — timed at nine corners, 50 ns, one cycle in [0-9]*, the window measured: setup [0-9]|EFPGA_MACRO=build/efpga_netlist/fabric EFPGA_VIEWS=flow/librelane/experimental/final_block_efpga MOSAIC_CFG=configs/mosaic_block_efpga.yaml EFPGA_DESIGN=tb/efpga/shell_regs.v tb/mosaic_soc/run_generic.sh && mkdir -p build/efpga_timed && { EFPGA_MACRO=build/efpga_netlist/fabric MOSAIC_CFG=configs/mosaic_efpga_demo.yaml EFPGA_DESIGN=tb/efpga/long_chain.v EFPGA_TEST=tb/efpga/long_chain_test.c tb/mosaic_soc/run_fw.sh > build/efpga_timed/long_chain.log 2>&1; cat build/efpga_timed/long_chain.log; grep -q '^### RESULT: EXIT SUCCESS — production firmware ran .* with long_chain.v in its eFPGA, checked by long_chain_test.c, .* timed at nine corners, 50 ns, one cycle in [0-9]*, the window estimated: setup [0-9]' build/efpga_timed/long_chain.log && test \"\$(sed -n 's/^### RESULT: EXIT SUCCESS.* one cycle in \([0-9]*\),.*/\1/p' build/efpga_timed/long_chain.log)\" -gt 4; } && { EFPGA_DIV=4 EFPGA_MACRO=build/efpga_netlist/fabric MOSAIC_CFG=configs/mosaic_efpga_fast.yaml EFPGA_DESIGN=tb/efpga/task_count.v tb/mosaic_soc/run_fw.sh > build/efpga_timed/control.log 2>&1; cat build/efpga_timed/control.log; grep -q '^STA DESIGN FAIL design=task_count .* setup_ns=-' build/efpga_timed/control.log && grep -q '^### RESULT: refused — task_count fails timing at 31.25 ns, one cycle in 4 ' build/efpga_timed/control.log; }"
+  "efpga_delays|^### RESULT: EXIT SUCCESS.* with task_count.v in its eFPGA, checked by task_count_test.c, .* between flip-flops at ss, nextpnr estimated [0-9.]+ ns and the STA measured [0-9.]+ ns|env -u PDK_ROOT -u PDK nix develop .#fabric --option warn-dirty false --command python3 util/mosaic_gen/efpga_gen.py --delays build/efpga_netlist/fabric --out build/efpga_netlist/delays && mkdir -p build/efpga_delays_step && { EFPGA_DELAYS=build/efpga_netlist/delays EFPGA_MACRO=build/efpga_netlist/fabric MOSAIC_CFG=configs/mosaic_efpga_demo.yaml EFPGA_DESIGN=tb/efpga/task_count.v EFPGA_TEST=tb/efpga/task_count_test.c tb/mosaic_soc/run_fw.sh > build/efpga_delays_step/task_count.log 2>&1; cat build/efpga_delays_step/task_count.log; ! grep -q \"^### WARNING: nextpnr's estimate\" build/efpga_delays_step/task_count.log; }"
 
   "wake_obi|$EXIT_OK|tb/mosaic_soc/run.sh"
   "wake_log|$EXIT_OK|MOSAIC_CFG=configs/mosaic_wake_demo_log.yaml tb/mosaic_soc/run.sh"
@@ -129,7 +130,12 @@ STEPS=(
 # 40 LUTs in a row, which needs more than four cycles, at its own; and its
 # control, task_count at 32 MHz (configs/mosaic_efpga_fast.yaml) asked to run at
 # four, must be refused on setup. About an hour.
-OPT_IN="efpga_netlist|efpga_netlist_medium|efpga_diff_netlist|efpga_block|efpga_block_soc|efpga_chip|efpga_timed"
+# efpga_delays, after efpga_netlist, computes the macro's pip delays at the
+# slow corner (efpga_gen.py --delays, about 7 minutes), then runs task_count
+# placed and routed by them, timed on the macro, in the demonstration SoC: its
+# estimate, under nextpnr's 12 MHz target, must not be faster than the STA
+# between flip-flops at ss. About 70 minutes (2026-12-11: 67).
+OPT_IN="efpga_netlist|efpga_netlist_medium|efpga_diff_netlist|efpga_block|efpga_block_soc|efpga_chip|efpga_timed|efpga_delays"
 opt_in() { printf '%s' "$1" | grep -qxE "$OPT_IN" && ! printf '%s' "$1" | grep -qxE "${ONLY:-^$}"; }
 
 if [ "$LIST_ONLY" = 1 ]; then
