@@ -5,13 +5,18 @@ the checks of preflight's `efpga` stage, each bought with a run that found the
 same thing out late (2026-11-23..26)."""
 from __future__ import annotations
 
+import hashlib
 import json
+import subprocess
+from pathlib import Path
 
 import pytest
+import yaml
 
 import harness.skills.flow_runner as fr
 from harness.core import REPO_ROOT, SkillResult
 from harness.skills import efpga
+from util.mosaic_gen.efpga_fabric import custom_fabric
 from harness.skills.flow_preflight import (
     MACRO_GATE, NEEDS_MEM_GB, Preflight, check_efpga_macro,
     check_layout_holds_macro, check_memory, macro_views, preflight)
@@ -210,6 +215,80 @@ def test_what_run_refuses_before_running(kwargs, expect):
     result = efpga.run_design(kwargs.pop("design"), runner=r, **kwargs)
     assert not result.ok and not r.calls
     assert any(expect in e for e in result.errors), result.errors
+
+
+
+# ── a custom fabric: soc.efpga with counts ───────────────────────────
+def _custom(tmp_path, efpga_key=None):
+    cfg = yaml.safe_load(Path(DEMO).read_text())
+    cfg["soc"]["efpga"] = efpga_key or {"luts": 64, "dsps": 4, "regfiles": 4}
+    path = tmp_path / "custom.yaml"
+    path.write_text(yaml.safe_dump(cfg))
+    return str(path)
+
+
+@pytest.mark.parametrize("job", ["check_designs", "prove_designs"])
+def test_a_custom_config_checks_on_its_own_fabric(tmp_path, job):
+    r = _Runner()
+    assert getattr(efpga, job)([SHELL_REGS], config=_custom(tmp_path), runner=r).ok
+    csv = Path(r.calls[0][1]["env"]["EFPGA_PRESET"])
+    assert csv.parent == REPO_ROOT / "build" / "efpga_custom" and csv.suffix == ".csv"
+    assert csv.read_text() == custom_fabric(64, 4, 4)[0]
+    assert csv.stem == hashlib.sha256(csv.read_bytes()).hexdigest()[:12]
+
+
+@pytest.mark.parametrize("job", ["check_designs", "prove_designs"])
+def test_a_preset_config_checks_on_its_preset(job):
+    r = _Runner()
+    assert getattr(efpga, job)([SHELL_REGS], config=DEMO, runner=r).ok
+    assert r.calls[0][1]["env"] == {"EFPGA_PRESET": "small"}
+
+
+@pytest.mark.parametrize("job", ["check_designs", "prove_designs"])
+@pytest.mark.parametrize("kwargs,expect", [
+    ({"preset": "medium", "config": DEMO}, "give --preset or --config, not both"),
+    ({"config": str(REPO_ROOT / "configs/mosaic_tapeout_ultra.yaml")}, "has no eFPGA"),
+    ({"config": "no/such.yaml"}, "no configuration at"),
+])
+def test_what_check_and_prove_refuse_of_a_config(job, kwargs, expect):
+    r = _Runner()
+    result = getattr(efpga, job)([SHELL_REGS], runner=r, **kwargs)
+    assert not result.ok and not r.calls
+    assert any(expect in e for e in result.errors), result.errors
+
+
+def test_a_custom_fabric_is_refused_with_a_macro(tmp_path, monkeypatch):
+    monkeypatch.setattr(efpga, "check_pdk", lambda root, rep: None)
+    macro, delays = str(_macro(tmp_path)), tmp_path / "delays"
+    delays.mkdir()
+    (delays / "pips.txt").write_text("")
+    for counts, hint in (({"luts": 64, "dsps": 4, "regfiles": 4}, False), ({"luts": 64}, True)):
+        custom = _custom(tmp_path, counts)
+        r = _Runner()
+        for result in (efpga.check_designs([SHELL_REGS], config=custom, macro=macro, runner=r),
+                       efpga.run_design(SHELL_REGS, config=custom, macro=macro, runner=r),
+                       efpga.run_design(SHELL_REGS, config=custom, delays=str(delays), runner=r),
+                       efpga.run_design(SHELL_REGS, config=custom, macro=macro, layout=macro,
+                                        runner=r),
+                       efpga.harden(config=custom, tag="t_custom", runner=r)):
+            assert not result.ok, result.summary
+            assert any("a custom fabric has no hardened tiles yet" in e for e in result.errors)
+            assert any("use preset: small" in e for e in result.errors) == hint, result.errors
+        assert not r.calls
+
+
+def test_tools_refuses_a_macro_for_a_custom_soc(tmp_path):
+    root = tmp_path / "generated"
+    (root / "efpga").mkdir(parents=True)
+    (root / "efpga" / "manifest.json").write_text("{}")
+    (root / "efpga_custom.csv").write_text("")
+    run = subprocess.run(
+        ["bash", "-c", 'source tb/tools.sh; mosaic_efpga_design "$1" "$2"', "-",
+         str(root), str(tmp_path / "log")], cwd=REPO_ROOT, capture_output=True, text=True,
+        env={"PATH": "/usr/bin:/bin", "REPO": str(REPO_ROOT), "MOSAIC_CFG": "custom.yaml",
+             "EFPGA_DESIGN": SHELL_REGS, "EFPGA_MACRO": "build/efpga_netlist/fabric"})
+    assert run.returncode == 1
+    assert "custom.yaml: a custom fabric has no hardened tiles yet" in run.stdout
 
 
 # ── the stale macro ──────────────────────────────────────────────────

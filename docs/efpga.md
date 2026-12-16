@@ -87,6 +87,7 @@ tasks through the TDU. The configuration key `soc.efpga` puts it in the SoC:
 | Part | File |
 |---|---|
 | The fabric presets `small` (4x4) and `medium` (8x8) | `configs/efpga/small.csv`, `configs/efpga/medium.csv` |
+| A custom fabric from counts of LUTs, DSPs, RegFiles and pads ([a custom fabric](#a-custom-fabric)), the DSP's map and its model | `util/mosaic_gen/efpga_fabric.py`; `util/mosaic_gen/efpga_dsp_map.v`, `hw/efpga/efpga_muladd.v`, `efpga_muladd_cell.v`; `configs/mosaic_efpga_custom.yaml`; `tb/efpga/mac_regs.v`, `mem_regs.v` and their checks |
 | The generator, which runs FABulous, Yosys, nextpnr and `bit_gen` | `util/mosaic_gen/efpga_gen.py` |
 | The tool shell | `nix develop .#efpga` (`flake.nix`, `util/efpga-requirements.txt`) |
 | The wrapper: loader and unload, isolation, bus timeout, the TDU's worker slot, the design's interrupt | `hw/efpga/mosaic_efpga.sv`; the TDU's pop for it in `hw/tdu/rtl/tdu.sv`; source 52 of the PLIC in `hw/mosaic_soc/peripheral_subsystem.sv.tpl` |
@@ -150,6 +151,110 @@ east edge nearest Y`<rows>`. Only the SoC step `efpga_medium` runs it, with
 `tb/efpga/shell_regs16.v`, the shell example on all 16 pads, and its check
 `shell_regs16_test.c`: the benches of the fabric and of the wrapper, and the
 test designs with their own top_wrapper, are for `small`.
+
+## A custom fabric
+
+Instead of a preset, `soc.efpga` can give counts, and the generator lays out
+a fabric that has at least that many of each:
+
+```yaml
+soc:
+  efpga:
+    luts: 96      # LUT4 with a flip-flop, 8 per LUT4AB tile (at least 1)
+    dsps: 4       # MULADD, an 8 x 8 multiply-add (default 0)
+    regfiles: 4   # RegFile_32x4, 32 words of 4 bits (default 0)
+    pads: 8       # even, at least 8 (default 8)
+```
+
+`configs/mosaic_efpga_custom.yaml` is this fabric in the demonstration SoC.
+`python3 util/mosaic_gen/efpga_fabric.py <config.yaml> <fabric.csv>` writes
+the fabric of a configuration's counts and prints what it built, without
+generating anything:
+
+```
+4 rows x 8 columns: 96 LUT4, 4 DSPs, 4 RegFiles, 8 pads
+```
+
+`util/mosaic_gen/efpga_fabric.py` makes a `fabric.csv` of whole columns of one
+tile type, as FABulous's own template does, from the tiles FABulous 2.2.0
+ships:
+
+- The rows are `pads / 2`, at least 4 (`RAM_IO`, the bus window of the
+  wrapper, needs four), and one more when that is odd and there are DSPs: a
+  MULADD is a supertile of two rows, `DSP_top` over `DSP_bot`.
+- `W_IO` (two pads a row) is the west column and `RAM_IO` the east one.
+- Between them, `ceil(luts / (8 x rows))` `LUT4AB` columns, at least one;
+  `ceil(regfiles / rows)` `RegFile` columns; `ceil(dsps / (rows / 2))` DSP
+  columns. The special columns are spread among the LUT columns, a LUT
+  column always west of each: special column k of S goes after LUT column
+  `max(1, (k + 1) x L / (S + 1))`, RegFile columns first.
+
+So the counts are rounded up, and the generator says what it built
+(`[MCU-GEN] eFPGA fabric (luts 96, dsps 4, regfiles 4) ready: 4 rows x 8
+columns: ...`). The counts above give:
+
+```
+W_IO, LUT4AB, RegFile, DSP_top, LUT4AB, DSP_top, LUT4AB, RAM_IO
+W_IO, LUT4AB, RegFile, DSP_bot, LUT4AB, DSP_bot, LUT4AB, RAM_IO
+(twice), between the terminal rows of each column
+```
+
+`luts: 64` gives the grid of `small`, and `luts: 384, pads: 16` that of
+`medium`. A grid has at most 8 rows and 8 columns, `W_IO` and `RAM_IO`
+included: `medium` is the largest fabric simulated, and its netlist already
+needs more than 20 GB in Verilator. The configuration is refused past that
+(`soc.efpga: 12 columns, at most 8`), and with `preset` and counts together.
+
+**DSPs.** On a fabric with DSPs, Yosys cuts each multiply into pieces of 8 x 8
+bits (`+/mul2dsp.v`) and maps each to a MULADD (`util/mosaic_gen/efpga_dsp_map.v`)
+before `synth_fabulous`'s `alumacc` makes it adders. A `*` of operands of 8 bits
+or less is one DSP, signed when both operands are signed; a wider multiply
+takes several, and the pieces of mixed signedness that cutting a signed one
+leaves go to the logic cells. Verilog's own rule decides the signedness: an
+expression with one unsigned operand is unsigned, so `a[3:0] * $signed(b)`
+is an unsigned multiply. A design that wants a DSP's registers or its
+accumulator instantiates `efpga_muladd` (`hw/efpga/efpga_muladd.v`, whose
+parameters are the MULADD's six configuration bits); its registers take a
+value on every clock of the fabric, so an accumulator adds `a * b` in every
+cycle, and a design holds an operand at 0 when it should add nothing
+(`tb/efpga/mac_regs.v`). `efpga_muladd.v` follows the fabric's
+`Tile/DSP/DSP_bot/MULADD.v`, which extends the operands to 9 bits by their
+sign before it multiplies; Yosys's model of MULADD in its `prims.v`
+multiplies 8 bits unsigned and extends the product after, and is wrong for a
+negative operand. `efpga_gen.py` compiles `efpga_muladd_cell.v`, the same
+module as one MULADD, before every design.
+
+**Memory.** A memory Yosys maps to `RegFile_32x4`: 32 words of 4 bits, one
+write port and two read ports, each read combinational or registered. A word
+not yet written reads as what the RegFile held: in Icarus X in the design's
+RTL, a bit the diff bench does not compare, and anything on the fabric. `mem_regs.v`, 64
+bytes, takes the four RegFiles of the fabric above.
+
+**Loading.** With every configuration bit at 0, before a configuration and
+after a clear, FABulous's MULADD and RegFile_32x4 pass their inputs to their
+outputs: `Q` follows `A`, `B` and `C`, the read data their addresses. A route
+left at its multiplexer's input 0 can then close a loop through one, which
+oscillates; the first custom fabric had two. MOSAIC's copies of the two
+cells therefore take the outputs from their registers at 0: one line each,
+changed by `register_by_default` in `efpga_gen.py` after `create-project`,
+which refuses a file that is not FABulous 2.2.0's code (see `UPSTREAM.md`).
+The compile sets a cell's output switch (`AD_reg`, `BD_reg`, `ACCout` in the
+FASM) only for an output the design reads that FABulous's parameter makes
+combinational; an output nobody reads stays on its register. The loader
+writes those bits in the third pass, with the logic cells' output selections
+([the order of the frames](#the-order-of-the-frames)); the unload clears them
+first. After `run_fab`, `zero_config_loops` follows every route of the
+unconfigured fabric and refuses one that loops through a cell's output, so
+a fabric whose cells were not changed is refused (`the unconfigured fabric
+loops: X3Y4.BD0 -> ...`).
+
+**What a custom fabric does not have.** No hardened tiles: `check --macro`,
+`run --macro`, `--layout`, `--delays` and `harden` refuse it, naming the preset
+to use when the counts build a preset's grid. A design that needs a cell the
+fabric has none of is refused before nextpnr (`mac_regs does not fit the
+fabric: it needs 1 MULADD and the fabric has 0. A larger preset
+(configs/efpga/) or a larger soc.efpga.dsps has more`). `brams`, block RAM
+from SRAM macros, is not a key.
 
 ## Generating a fabric and bitstreams
 
@@ -974,8 +1079,12 @@ drives it. `sim -r -w` replays the VCD into the 6514 configuration latches
 of `small` and keeps their final values as their initial state. The frame
 ports are then tied to 0, so no latch can change again, and `opt` folds each
 latch into its constant. What remains is the design as the fabric's routing
-and LUTs build it. Every flip-flop starts at 0: the fabric's, as the loader
-leaves them, and the design's. ABC's `pdr` must find an invariant that keeps
+and LUTs build it. `memory_map` makes flip-flops of the design's memories
+and of a custom fabric's RegFiles, which AIGER cannot hold. Every flip-flop
+starts at 0: the fabric's, as the loader leaves them, and the design's. So
+does every word of a memory: FABulous's `RegFile_32x4.v` starts its words at
+0 in simulation, but on silicon nothing clears them, and the proof holds for
+a design whose memory and RegFiles start equal. ABC's `pdr` must find an invariant that keeps
 `bad` low, and `dprove` must reach the same verdict by pairing the
 flip-flops of the two sides. `EQUIV_TIMEOUT` (600 s) bounds each engine.
 Each design's negative control, the fabric loaded with the next design's

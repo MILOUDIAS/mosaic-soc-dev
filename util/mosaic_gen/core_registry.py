@@ -9,6 +9,11 @@ from dataclasses import dataclass, field
 import re
 from typing import Any, Dict, FrozenSet, List, Mapping, Optional, Tuple, Type
 
+try:
+    from . import efpga_fabric
+except ImportError:  # mcu_gen adds util/mosaic_gen directly to sys.path
+    import efpga_fabric
+
 
 @dataclass(frozen=True)
 class ParamSpec:
@@ -880,12 +885,22 @@ def validate_soc_config(cfg: Any, allow_sim_only: bool = True) -> List[str]:
         if not isinstance(efpga, dict):
             errors.append("soc.efpga must be a mapping")
         else:
-            errors.extend(_unknown_keys("soc.efpga", efpga, frozenset({"preset"})))
-            preset = efpga.get("preset")
-            if not isinstance(preset, str) or preset not in VALID_EFPGA_PRESETS:
+            counts = set(efpga) & set(efpga_fabric.COUNTS)
+            if "preset" in efpga and counts:
+                errors.append("soc.efpga: give preset or the counts, not both")
+            elif counts:  # a custom fabric (efpga_fabric.py)
+                errors.extend(efpga_fabric.count_errors(efpga))
+            elif "preset" not in efpga:
                 errors.append(
-                    f"soc.efpga.preset {preset!r} not in {sorted(VALID_EFPGA_PRESETS)}"
+                    f"soc.efpga: give preset (one of {sorted(VALID_EFPGA_PRESETS)}) or luts"
                 )
+            else:
+                errors.extend(_unknown_keys("soc.efpga", efpga, frozenset({"preset"})))
+                preset = efpga["preset"]
+                if not isinstance(preset, str) or preset not in VALID_EFPGA_PRESETS:
+                    errors.append(
+                        f"soc.efpga.preset {preset!r} not in {sorted(VALID_EFPGA_PRESETS)}"
+                    )
 
     spi_mode = soc.get("spi_mode", "full")
     if spi_mode not in VALID_SPI_MODE:

@@ -1,0 +1,55 @@
+# Copyright 2026 MOSAIC-SoC contributors
+# SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
+#
+# mosaic_efpga_custom.yaml — configs/mosaic_efpga_demo.yaml with a custom
+# fabric instead of the preset `small`: 96 LUT4, 4 DSPs (MULADD) and 4
+# RegFiles (32 x 4 bits), which util/mosaic_gen/efpga_fabric.py lays out as
+# 4 rows x 8 columns with 8 pads (docs/efpga.md, "A custom fabric").
+# tb/efpga/mac_regs.v needs 68 of the LUTs and the four DSPs, mem_regs.v the
+# four RegFiles. Sweep step efpga_custom_soc boots it with mac_regs.v.
+
+soc:
+  name: mosaic_efpga_custom
+  pdk: gf180mcu
+
+  cores:
+    - ip: cv32e20         # TITAN — orchestrator; boots from the boot ROM (hart 0)
+      isa: rv32emc
+      count: 1
+      role: titan
+
+    - ip: fazyrv          # ATLAS worker (hart 1) — boots dormant, woken by the TDU
+      isa: rv32i
+      chunksize: 8
+      count: 1
+      role: atlas
+      boot_addr: 0x1000
+
+    - ip: serv            # NANO worker (hart 2) — boots dormant, woken by the TDU
+      isa: rv32i
+      count: 1
+      role: nano
+      boot_addr: 0x2000
+
+  memory:
+    sram_kb: 32
+    boot_rom_kb: 2
+
+  dma: idma
+
+  bus: obi
+
+  scheduler:
+    tdu: true
+    mode: dynamic
+
+  peripherals:
+    - uart
+    - gpio
+    - timer
+    - spi
+
+  efpga:
+    luts: 96
+    dsps: 4
+    regfiles: 4

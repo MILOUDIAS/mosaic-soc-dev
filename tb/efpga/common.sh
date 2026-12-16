@@ -16,6 +16,17 @@ efpga_gen() {
   fi
 }
 
+# The fabric of EFPGA_PRESET: a preset of configs/efpga/ (small by default),
+# or the path of a fabric.csv, a custom fabric (`mosaic efpga check --config`).
+# Sets CSV and PRESET, the fabric's name in directories and markers, for a
+# path custom_<the first 12 hex digits of its sha256>.
+efpga_preset() {
+  PRESET="${EFPGA_PRESET:-small}" CSV="configs/efpga/${EFPGA_PRESET:-small}.csv"
+  [[ "$PRESET" != *.csv ]] || CSV="$PRESET"
+  [ -f "$CSV" ] || { echo "TB FAIL reason=no_preset_$(basename "$PRESET")"; exit 1; }
+  [[ "$PRESET" != *.csv ]] || PRESET="custom_$(sha256sum "$CSV" | cut -c1-12)"
+}
+
 # DEFS, the geometry of the fabric in $OUT as the -D options of the benches.
 efpga_defs() {
   DEFS=$(python3 -c 'import json, sys

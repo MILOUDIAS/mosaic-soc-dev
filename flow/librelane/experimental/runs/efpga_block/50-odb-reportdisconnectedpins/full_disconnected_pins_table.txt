@@ -1,0 +1,222 @@
+┏━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━┳━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━━┓
+┃ Macro/Instance ┃ Power Pins ┃ Disconnected ┃ Signal Pins         ┃ Disconnected  ┃
+┡━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━╇━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━━┩
+│ mosaic_efpga   │ VSS        │              │ clk_i               │ obi_req_i[32] │
+│                │ VDD        │              │ obi_req_i[0]        │ obi_req_i[33] │
+│                │            │              │ obi_req_i[10]       │ obi_req_i[42] │
+│                │            │              │ obi_req_i[11]       │ obi_req_i[43] │
+│                │            │              │ obi_req_i[12]       │ obi_req_i[44] │
+│                │            │              │ obi_req_i[13]       │ obi_req_i[45] │
+│                │            │              │ obi_req_i[14]       │ obi_req_i[46] │
+│                │            │              │ obi_req_i[15]       │ obi_req_i[47] │
+│                │            │              │ obi_req_i[16]       │ obi_req_i[48] │
+│                │            │              │ obi_req_i[17]       │ obi_req_i[49] │
+│                │            │              │ obi_req_i[18]       │ obi_req_i[50] │
+│                │            │              │ obi_req_i[19]       │ obi_req_i[51] │
+│                │            │              │ obi_req_i[1]        │ obi_req_i[52] │
+│                │            │              │ obi_req_i[20]       │ obi_req_i[53] │
+│                │            │              │ obi_req_i[21]       │ obi_req_i[54] │
+│                │            │              │ obi_req_i[22]       │ obi_req_i[55] │
+│                │            │              │ obi_req_i[23]       │ obi_req_i[56] │
+│                │            │              │ obi_req_i[24]       │ obi_req_i[57] │
+│                │            │              │ obi_req_i[25]       │ obi_req_i[58] │
+│                │            │              │ obi_req_i[26]       │ obi_req_i[59] │
+│                │            │              │ obi_req_i[27]       │ obi_req_i[60] │
+│                │            │              │ obi_req_i[28]       │ obi_req_i[61] │
+│                │            │              │ obi_req_i[29]       │ obi_req_i[62] │
+│                │            │              │ obi_req_i[2]        │ obi_req_i[63] │
+│                │            │              │ obi_req_i[30]       │ reg_req_i[32] │
+│                │            │              │ obi_req_i[31]       │ reg_req_i[33] │
+│                │            │              │ obi_req_i[34]       │ reg_req_i[37] │
+│                │            │              │ obi_req_i[35]       │ reg_req_i[38] │
+│                │            │              │ obi_req_i[36]       │ reg_req_i[39] │
+│                │            │              │ obi_req_i[37]       │ reg_req_i[40] │
+│                │            │              │ obi_req_i[38]       │ reg_req_i[41] │
+│                │            │              │ obi_req_i[39]       │ reg_req_i[42] │
+│                │            │              │ obi_req_i[3]        │ reg_req_i[43] │
+│                │            │              │ obi_req_i[40]       │ reg_req_i[44] │
+│                │            │              │ obi_req_i[41]       │ reg_req_i[45] │
+│                │            │              │ obi_req_i[4]        │ reg_req_i[46] │
+│                │            │              │ obi_req_i[5]        │ reg_req_i[47] │
+│                │            │              │ obi_req_i[64]       │ reg_req_i[48] │
+│                │            │              │ obi_req_i[65]       │ reg_req_i[49] │
+│                │            │              │ obi_req_i[66]       │ reg_req_i[50] │
+│                │            │              │ obi_req_i[67]       │ reg_req_i[51] │
+│                │            │              │ obi_req_i[68]       │ reg_req_i[52] │
+│                │            │              │ obi_req_i[69]       │ reg_req_i[53] │
+│                │            │              │ obi_req_i[6]        │ reg_req_i[54] │
+│                │            │              │ obi_req_i[7]        │ reg_req_i[55] │
+│                │            │              │ obi_req_i[8]        │ reg_req_i[56] │
+│                │            │              │ obi_req_i[9]        │ reg_req_i[57] │
+│                │            │              │ obi_resp_o[0]       │ reg_req_i[58] │
+│                │            │              │ obi_resp_o[10]      │ reg_req_i[59] │
+│                │            │              │ obi_resp_o[11]      │ reg_req_i[60] │
+│                │            │              │ obi_resp_o[12]      │ reg_req_i[61] │
+│                │            │              │ obi_resp_o[13]      │ reg_req_i[62] │
+│                │            │              │ obi_resp_o[14]      │ reg_req_i[63] │
+│                │            │              │ obi_resp_o[15]      │               │
+│                │            │              │ obi_resp_o[16]      │               │
+│                │            │              │ obi_resp_o[17]      │               │
+│                │            │              │ obi_resp_o[18]      │               │
+│                │            │              │ obi_resp_o[19]      │               │
+│                │            │              │ obi_resp_o[1]       │               │
+│                │            │              │ obi_resp_o[20]      │               │
+│                │            │              │ obi_resp_o[21]      │               │
+│                │            │              │ obi_resp_o[22]      │               │
+│                │            │              │ obi_resp_o[23]      │               │
+│                │            │              │ obi_resp_o[24]      │               │
+│                │            │              │ obi_resp_o[25]      │               │
+│                │            │              │ obi_resp_o[26]      │               │
+│                │            │              │ obi_resp_o[27]      │               │
+│                │            │              │ obi_resp_o[28]      │               │
+│                │            │              │ obi_resp_o[29]      │               │
+│                │            │              │ obi_resp_o[2]       │               │
+│                │            │              │ obi_resp_o[30]      │               │
+│                │            │              │ obi_resp_o[31]      │               │
+│                │            │              │ obi_resp_o[32]      │               │
+│                │            │              │ obi_resp_o[33]      │               │
+│                │            │              │ obi_resp_o[3]       │               │
+│                │            │              │ obi_resp_o[4]       │               │
+│                │            │              │ obi_resp_o[5]       │               │
+│                │            │              │ obi_resp_o[6]       │               │
+│                │            │              │ obi_resp_o[7]       │               │
+│                │            │              │ obi_resp_o[8]       │               │
+│                │            │              │ obi_resp_o[9]       │               │
+│                │            │              │ pad_in_i[0]         │               │
+│                │            │              │ pad_in_i[1]         │               │
+│                │            │              │ pad_in_i[2]         │               │
+│                │            │              │ pad_in_i[3]         │               │
+│                │            │              │ pad_in_i[4]         │               │
+│                │            │              │ pad_in_i[5]         │               │
+│                │            │              │ pad_in_i[6]         │               │
+│                │            │              │ pad_in_i[7]         │               │
+│                │            │              │ pad_oe_o[0]         │               │
+│                │            │              │ pad_oe_o[1]         │               │
+│                │            │              │ pad_oe_o[2]         │               │
+│                │            │              │ pad_oe_o[3]         │               │
+│                │            │              │ pad_oe_o[4]         │               │
+│                │            │              │ pad_oe_o[5]         │               │
+│                │            │              │ pad_oe_o[6]         │               │
+│                │            │              │ pad_oe_o[7]         │               │
+│                │            │              │ pad_out_o[0]        │               │
+│                │            │              │ pad_out_o[1]        │               │
+│                │            │              │ pad_out_o[2]        │               │
+│                │            │              │ pad_out_o[3]        │               │
+│                │            │              │ pad_out_o[4]        │               │
+│                │            │              │ pad_out_o[5]        │               │
+│                │            │              │ pad_out_o[6]        │               │
+│                │            │              │ pad_out_o[7]        │               │
+│                │            │              │ reg_req_i[0]        │               │
+│                │            │              │ reg_req_i[10]       │               │
+│                │            │              │ reg_req_i[11]       │               │
+│                │            │              │ reg_req_i[12]       │               │
+│                │            │              │ reg_req_i[13]       │               │
+│                │            │              │ reg_req_i[14]       │               │
+│                │            │              │ reg_req_i[15]       │               │
+│                │            │              │ reg_req_i[16]       │               │
+│                │            │              │ reg_req_i[17]       │               │
+│                │            │              │ reg_req_i[18]       │               │
+│                │            │              │ reg_req_i[19]       │               │
+│                │            │              │ reg_req_i[1]        │               │
+│                │            │              │ reg_req_i[20]       │               │
+│                │            │              │ reg_req_i[21]       │               │
+│                │            │              │ reg_req_i[22]       │               │
+│                │            │              │ reg_req_i[23]       │               │
+│                │            │              │ reg_req_i[24]       │               │
+│                │            │              │ reg_req_i[25]       │               │
+│                │            │              │ reg_req_i[26]       │               │
+│                │            │              │ reg_req_i[27]       │               │
+│                │            │              │ reg_req_i[28]       │               │
+│                │            │              │ reg_req_i[29]       │               │
+│                │            │              │ reg_req_i[2]        │               │
+│                │            │              │ reg_req_i[30]       │               │
+│                │            │              │ reg_req_i[31]       │               │
+│                │            │              │ reg_req_i[34]       │               │
+│                │            │              │ reg_req_i[35]       │               │
+│                │            │              │ reg_req_i[36]       │               │
+│                │            │              │ reg_req_i[3]        │               │
+│                │            │              │ reg_req_i[4]        │               │
+│                │            │              │ reg_req_i[5]        │               │
+│                │            │              │ reg_req_i[64]       │               │
+│                │            │              │ reg_req_i[65]       │               │
+│                │            │              │ reg_req_i[66]       │               │
+│                │            │              │ reg_req_i[67]       │               │
+│                │            │              │ reg_req_i[68]       │               │
+│                │            │              │ reg_req_i[69]       │               │
+│                │            │              │ reg_req_i[6]        │               │
+│                │            │              │ reg_req_i[7]        │               │
+│                │            │              │ reg_req_i[8]        │               │
+│                │            │              │ reg_req_i[9]        │               │
+│                │            │              │ reg_rsp_o[0]        │               │
+│                │            │              │ reg_rsp_o[10]       │               │
+│                │            │              │ reg_rsp_o[11]       │               │
+│                │            │              │ reg_rsp_o[12]       │               │
+│                │            │              │ reg_rsp_o[13]       │               │
+│                │            │              │ reg_rsp_o[14]       │               │
+│                │            │              │ reg_rsp_o[15]       │               │
+│                │            │              │ reg_rsp_o[16]       │               │
+│                │            │              │ reg_rsp_o[17]       │               │
+│                │            │              │ reg_rsp_o[18]       │               │
+│                │            │              │ reg_rsp_o[19]       │               │
+│                │            │              │ reg_rsp_o[1]        │               │
+│                │            │              │ reg_rsp_o[20]       │               │
+│                │            │              │ reg_rsp_o[21]       │               │
+│                │            │              │ reg_rsp_o[22]       │               │
+│                │            │              │ reg_rsp_o[23]       │               │
+│                │            │              │ reg_rsp_o[24]       │               │
+│                │            │              │ reg_rsp_o[25]       │               │
+│                │            │              │ reg_rsp_o[26]       │               │
+│                │            │              │ reg_rsp_o[27]       │               │
+│                │            │              │ reg_rsp_o[28]       │               │
+│                │            │              │ reg_rsp_o[29]       │               │
+│                │            │              │ reg_rsp_o[2]        │               │
+│                │            │              │ reg_rsp_o[30]       │               │
+│                │            │              │ reg_rsp_o[31]       │               │
+│                │            │              │ reg_rsp_o[32]       │               │
+│                │            │              │ reg_rsp_o[33]       │               │
+│                │            │              │ reg_rsp_o[3]        │               │
+│                │            │              │ reg_rsp_o[4]        │               │
+│                │            │              │ reg_rsp_o[5]        │               │
+│                │            │              │ reg_rsp_o[6]        │               │
+│                │            │              │ reg_rsp_o[7]        │               │
+│                │            │              │ reg_rsp_o[8]        │               │
+│                │            │              │ reg_rsp_o[9]        │               │
+│                │            │              │ rst_ni              │               │
+│                │            │              │ task_park_i         │               │
+│                │            │              │ task_pop_data_i[0]  │               │
+│                │            │              │ task_pop_data_i[10] │               │
+│                │            │              │ task_pop_data_i[11] │               │
+│                │            │              │ task_pop_data_i[12] │               │
+│                │            │              │ task_pop_data_i[13] │               │
+│                │            │              │ task_pop_data_i[14] │               │
+│                │            │              │ task_pop_data_i[15] │               │
+│                │            │              │ task_pop_data_i[16] │               │
+│                │            │              │ task_pop_data_i[17] │               │
+│                │            │              │ task_pop_data_i[18] │               │
+│                │            │              │ task_pop_data_i[19] │               │
+│                │            │              │ task_pop_data_i[1]  │               │
+│                │            │              │ task_pop_data_i[20] │               │
+│                │            │              │ task_pop_data_i[21] │               │
+│                │            │              │ task_pop_data_i[22] │               │
+│                │            │              │ task_pop_data_i[23] │               │
+│                │            │              │ task_pop_data_i[24] │               │
+│                │            │              │ task_pop_data_i[25] │               │
+│                │            │              │ task_pop_data_i[26] │               │
+│                │            │              │ task_pop_data_i[27] │               │
+│                │            │              │ task_pop_data_i[28] │               │
+│                │            │              │ task_pop_data_i[29] │               │
+│                │            │              │ task_pop_data_i[2]  │               │
+│                │            │              │ task_pop_data_i[30] │               │
+│                │            │              │ task_pop_data_i[31] │               │
+│                │            │              │ task_pop_data_i[3]  │               │
+│                │            │              │ task_pop_data_i[4]  │               │
+│                │            │              │ task_pop_data_i[5]  │               │
+│                │            │              │ task_pop_data_i[6]  │               │
+│                │            │              │ task_pop_data_i[7]  │               │
+│                │            │              │ task_pop_data_i[8]  │               │
+│                │            │              │ task_pop_data_i[9]  │               │
+│                │            │              │ task_pop_gnt_i      │               │
+│                │            │              │ task_pop_o          │               │
+│                │            │              │ task_sleep_o        │               │
+│                │            │              │ task_wake_i         │               │
+└────────────────┴────────────┴──────────────┴─────────────────────┴───────────────┘

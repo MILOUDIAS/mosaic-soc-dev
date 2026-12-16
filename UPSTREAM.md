@@ -241,6 +241,23 @@ stay subject to its Apache-2.0 licence:
   `util/efpga-lock.sh`, with `sdf-timing` taken from PyPI instead of the git
   commit the lock names.
 
+Two lines of its tile library are changed in every generated project, by
+`register_by_default` in `util/mosaic_gen/efpga_gen.py`, which refuses a file
+that holds neither the original line nor MOSAIC's. With every configuration
+bit at 0, FABulous's cells pass their inputs to their outputs, and a route
+left at its default can close a loop through them (docs/efpga.md, "A custom
+fabric"); MOSAIC's take the outputs from their registers at 0, and the
+compile inverts the two features for each output a design reads:
+
+- `Tile/RegFile/RegFile_32x4.v`: `assign AD = ConfigBits[0] ? AD_reg : AD_comb;`
+  becomes `ConfigBits[0] ? AD_comb : AD_reg`, and the same for `BD` with
+  `ConfigBits[1]`;
+- `Tile/DSP/DSP_bot/MULADD.v`: `assign Q = ConfigBits[5] ? ACC : sum;` becomes
+  `ConfigBits[5] ? sum : ACC`.
+
+`hw/efpga/efpga_muladd.v` models that MULADD as FABulous's file has it, with
+the parameters of its six configuration bits.
+
 ## 6. Physical design flow
 
 `flow/librelane/` includes files from the wafer-space

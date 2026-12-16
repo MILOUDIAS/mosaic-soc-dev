@@ -727,7 +727,7 @@ module mosaic_soc
   );
 
 % if efpga:
-  // The eFPGA fabric (soc.efpga: preset ${efpga["preset"]}), generated into
+  // The eFPGA fabric (soc.efpga: ${", ".join("%s %s" % (k, efpga[k]) for k in ("preset", "luts", "dsps", "regfiles") if k in efpga)}), generated into
   // the bundle by util/mosaic_gen/efpga_gen.py. Out of reset it is isolated;
   // firmware loads it through its registers (docs/efpga.md).
   mosaic_efpga #(

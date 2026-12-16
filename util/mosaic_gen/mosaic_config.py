@@ -538,9 +538,7 @@ def mosaic_to_xheep_kwargs(
             **cfg.efpga,
             "window_base": EFPGA_WINDOW_BASE,
             "window_size": EFPGA_WINDOW_SIZE,
-            "pads": efpga_gen.preset_pads(
-                _resolve_repo_path(f"configs/efpga/{cfg.efpga['preset']}.csv")
-            ),
+            "pads": efpga_gen.efpga_pads(cfg.efpga),
         },
     )
     pad_path = _resolve_repo_path(pads_cfg_path)

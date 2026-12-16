@@ -9,7 +9,9 @@ simulated SoC is the sweep step `efpga_soc` (tb/mosaic_soc/run_efpga.sh).
 """
 
 import binascii
+import hashlib
 import json
+import os
 import re
 import struct
 import subprocess
@@ -24,6 +26,7 @@ from mako.template import Template
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "util" / "mosaic_gen"))
 
+import efpga_fabric  # noqa: E402
 import efpga_gen  # noqa: E402
 import pack_flash  # noqa: E402
 import software_gen  # noqa: E402
@@ -80,14 +83,108 @@ def test_the_demo_validates_and_omitting_the_key_is_valid():
     "value, error",
     [
         ({"preset": "big"}, "soc.efpga.preset 'big' not in ['medium', 'small']"),
-        ({}, "soc.efpga.preset None not in ['medium', 'small']"),
-        ({"preset": "small", "pads": 8}, "soc.efpga.pads: unknown key"),
+        ({}, "soc.efpga: give preset (one of ['medium', 'small']) or luts"),
+        ({"preset": "small", "pads": 8}, "soc.efpga: give preset or the counts, not both"),
+        ({"preset": "small", "brams": 1}, "soc.efpga.brams: unknown key"),
         ("small", "soc.efpga must be a mapping"),
         ({"preset": ["small"]}, "soc.efpga.preset ['small'] not in ['medium', 'small']"),
     ],
 )
 def test_a_wrong_value_is_refused_by_name(value, error):
     assert error in validate_soc_config(_demo(value))
+
+
+# ── a custom fabric: counts instead of a preset ──────────────────────
+
+
+def _grid(csv):
+    return csv.split("FabricBegin", 1)[1].split("FabricEnd", 1)[0].strip()
+
+
+def _params(csv):
+    return csv.split("ParametersBegin", 1)[1].split("ParametersEnd", 1)[0].strip()
+
+
+def test_counts_of_small_and_medium_give_their_grids():
+    small = (REPO / "configs/efpga/small.csv").read_text()
+    medium = (REPO / "configs/efpga/medium.csv").read_text()
+    assert _grid(efpga_fabric.custom_fabric(64)[0]) == _grid(small)
+    assert _params(efpga_fabric.custom_fabric(64)[0]) == _params(small)
+    assert _grid(efpga_fabric.custom_fabric(384, pads=16)[0]) == _grid(medium)
+
+
+def test_the_first_custom_fabric():
+    csv, built = efpga_fabric.custom_fabric(64, 4, 4)
+    assert _grid(csv).splitlines() == [
+        "NULL,N_term_single,N_term_single2,N_term_DSP,N_term_DSP,N_term_single,N_term_RAM_IO",
+        "W_IO,LUT4AB,RegFile,DSP_top,DSP_top,LUT4AB,RAM_IO",
+        "W_IO,LUT4AB,RegFile,DSP_bot,DSP_bot,LUT4AB,RAM_IO",
+        "W_IO,LUT4AB,RegFile,DSP_top,DSP_top,LUT4AB,RAM_IO",
+        "W_IO,LUT4AB,RegFile,DSP_bot,DSP_bot,LUT4AB,RAM_IO",
+        "NULL,S_term_single,S_term_single2,S_term_DSP,S_term_DSP,S_term_single,S_term_RAM_IO"]
+    assert built == {"luts": 64, "dsps": 4, "regfiles": 4, "pads": 8, "rows": 4, "cols": 7}
+    tiles = _params(csv).splitlines()
+    assert tiles[-8:] == [
+        "Tile,./Tile/RegFile/RegFile.csv", "Tile,./Tile/N_term_single2/N_term_single2.csv",
+        "Tile,./Tile/S_term_single2/S_term_single2.csv",
+        "Tile,./Tile/DSP/DSP_top/DSP_top.csv", "Tile,./Tile/DSP/DSP_bot/DSP_bot.csv",
+        "Tile,./Tile/N_term_DSP/N_term_DSP.csv", "Tile,./Tile/S_term_DSP/S_term_DSP.csv",
+        "Supertile,./Tile/DSP/DSP.csv"]
+
+
+@pytest.mark.parametrize("counts, key, built", [
+    ((65,), "luts", 96),
+    ((64, 3), "dsps", 4),
+    ((64, 1, 0, 10), "pads", 12),   # 5 rows, one more for the DSPs' pairs
+    ((64, 0, 5), "regfiles", 8),
+])
+def test_counts_are_rounded_up_and_reported(counts, key, built):
+    assert efpga_fabric.custom_fabric(*counts)[1][key] == built
+
+
+def test_what_was_built_is_said_in_one_line():
+    assert efpga_fabric.summary(efpga_fabric.custom_fabric(65, 3, 1)[1]) == (
+        "4 rows x 8 columns: 96 LUT4, 4 DSPs, 4 RegFiles, 8 pads")
+
+
+def test_the_fabric_of_a_configuration_is_written_from_the_command_line(tmp_path):
+    out = tmp_path / "custom.csv"
+    run = subprocess.run([sys.executable, str(REPO / "util/mosaic_gen/efpga_fabric.py"),
+                          str(REPO / "configs/mosaic_efpga_custom.yaml"), str(out)],
+                         capture_output=True, text=True)
+    assert run.returncode == 0, run.stderr
+    assert out.read_text() == efpga_fabric.custom_fabric(96, 4, 4)[0]
+    assert run.stdout == f"{out}: 4 rows x 8 columns: 96 LUT4, 4 DSPs, 4 RegFiles, 8 pads\n"
+    run = subprocess.run([sys.executable, str(REPO / "util/mosaic_gen/efpga_fabric.py"),
+                          str(DEMO), str(out)], capture_output=True, text=True)
+    assert run.returncode == 1 and "soc.efpga has no counts" in run.stderr
+
+
+def test_a_grid_over_the_limit_is_refused():
+    with pytest.raises(ValueError, match="12 columns, at most 8"):
+        efpga_fabric.custom_fabric(300)
+    with pytest.raises(ValueError, match="9 rows, at most 8"):
+        efpga_fabric.custom_fabric(64, pads=18)
+
+
+def test_the_first_custom_fabric_validates():
+    assert validate_soc_config(_demo({"luts": 64, "dsps": 4, "regfiles": 4})) == []
+
+
+@pytest.mark.parametrize("value, error", [
+    ({"luts": "64"}, "soc.efpga.luts must be an integer of at least 1, got '64'"),
+    ({"luts": 64.0}, "soc.efpga.luts must be an integer of at least 1, got 64.0"),
+    ({"luts": True}, "soc.efpga.luts must be an integer of at least 1, got True"),
+    ({"luts": 0}, "soc.efpga.luts must be an integer of at least 1, got 0"),
+    ({"luts": 64, "dsps": -1}, "soc.efpga.dsps must be an integer of at least 0, got -1"),
+    ({"luts": 64, "pads": 9}, "soc.efpga.pads must be an even integer of at least 8, got 9"),
+    ({"luts": 64, "pads": 6}, "soc.efpga.pads must be an even integer of at least 8, got 6"),
+    ({"luts": 64, "brams": 1}, "soc.efpga.brams: unknown key"),
+    ({"dsps": 2}, "soc.efpga.luts is required with the counts"),
+    ({"luts": 300}, "soc.efpga: 12 columns, at most 8"),
+])
+def test_a_wrong_custom_value_is_refused_by_name(value, error):
+    assert any(error in e for e in validate_soc_config(_demo(value))), validate_soc_config(_demo(value))
 
 
 @pytest.mark.parametrize("bus", ["log", "floonoc"])
@@ -252,7 +349,7 @@ def test_a_fabric_already_in_the_bundle_is_kept(tmp_path, monkeypatch):
     (out / "fabric.f").write_text(f"{out}/proj/a.v\n{out}/proj/eFPGA.v\n")
     (out / "manifest.json").write_text('{"geometry": {"rows": 4}}')
     monkeypatch.setattr(subprocess, "run", lambda *a, **k: pytest.fail("generated again"))
-    assert efpga_gen.soc_fabric("small", out) == {"geometry": {"rows": 4}}
+    assert efpga_gen.soc_fabric({"preset": "small"}, out) == {"geometry": {"rows": 4}}
     assert (out / "soc.f").read_text().splitlines() == [
         f"{out}/proj/a.v", f"{out}/proj/eFPGA.v", str(REPO / "hw" / "efpga" / "mosaic_efpga.sv")]
 
@@ -265,7 +362,7 @@ def test_a_fabric_generated_at_another_path_is_not_kept(tmp_path, monkeypatch):
     (out / "manifest.json").write_text('{"geometry": {"rows": 4}}')
     monkeypatch.setattr(subprocess, "run", lambda *a, **k: pytest.fail("generated again"))
     with pytest.raises(RuntimeError, match="generated at another path"):
-        efpga_gen.soc_fabric("small", out)
+        efpga_gen.soc_fabric({"preset": "small"}, out)
 
 
 def test_a_base_config_without_the_efpga_peripheral_is_refused():
@@ -291,11 +388,75 @@ def test_a_missing_fabric_is_generated_through_the_efpga_shell(tmp_path, monkeyp
     monkeypatch.setattr(subprocess, "run",
                         lambda cmd, **k: calls.append(cmd) or subprocess.CompletedProcess(cmd, 1))
     with pytest.raises(RuntimeError, match="preset 'small' was not generated"):
-        efpga_gen.soc_fabric("small", tmp_path / "efpga")
+        efpga_gen.soc_fabric({"preset": "small"}, tmp_path / "efpga")
     (cmd,) = calls
     assert cmd[:3] == ["nix", "develop", f"{REPO}#efpga"]
     assert "FABulous" not in cmd  # only efpga_gen.py runs it
     assert cmd[cmd.index("--preset") + 1] == str(REPO / "configs" / "efpga" / "small.csv")
+
+
+CUSTOM = {"luts": 64, "dsps": 4, "regfiles": 4}
+
+
+def _custom_yaml(tmp_path, **counts):
+    cfg = _demo({**CUSTOM, **counts})
+    path = tmp_path / "custom.yaml"
+    path.write_text(yaml.safe_dump(cfg))
+    return path
+
+
+def test_a_custom_fabric_is_generated_from_its_counts(tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr(efpga_gen.shutil, "which", lambda name: None)
+    monkeypatch.setattr(subprocess, "run",
+                        lambda cmd, **k: calls.append(cmd) or subprocess.CompletedProcess(cmd, 1))
+    with pytest.raises(RuntimeError, match=r"custom fabric \(luts 64, dsps 4, regfiles 4\) was not"):
+        efpga_gen.soc_fabric({**CUSTOM, "pads": 8, "window_base": 0}, tmp_path / "efpga")
+    (cmd,) = calls
+    csv = Path(cmd[cmd.index("--preset") + 1])
+    assert csv == tmp_path / "efpga_custom.csv"
+    assert csv.read_text() == efpga_fabric.custom_fabric(64, 4, 4, 8)[0]
+
+
+def test_a_kept_fabric_of_other_counts_is_not_reused(tmp_path, monkeypatch):
+    out = tmp_path / "efpga"
+    out.mkdir()
+    (out / "fabric.f").write_text(f"{out}/proj/eFPGA.v\n")
+    calls = []
+    monkeypatch.setattr(subprocess, "run",
+                        lambda cmd, **k: calls.append(cmd) or subprocess.CompletedProcess(cmd, 1))
+    csv = tmp_path / "efpga_custom.csv"
+    csv.write_text(efpga_fabric.custom_fabric(64, 4, 4)[0])
+    key = os.path.relpath(csv, REPO)
+    (out / "manifest.json").write_text(json.dumps({"geometry": {"rows": 4}, "inputs": {
+        key: hashlib.sha256(csv.read_bytes()).hexdigest()}}))
+    assert efpga_gen.soc_fabric(CUSTOM, out) == {"geometry": {"rows": 4}, "inputs": {
+        key: hashlib.sha256(csv.read_bytes()).hexdigest()}}
+    assert calls == []  # the same counts: kept
+    with pytest.raises(RuntimeError, match="was not generated"):
+        efpga_gen.soc_fabric({**CUSTOM, "dsps": 2}, out)
+    assert len(calls) == 1  # other counts: generated again
+
+
+def test_the_custom_fabric_has_its_pads_and_names_its_counts(tmp_path):
+    path = _custom_yaml(tmp_path, pads=16)
+    kwargs = _kwargs(path)
+    xheep = kwargs["xheep"]
+    assert xheep.get_extension("efpga")["pads"] == 16
+    owner = {pin.name for pad in xheep.get_padring().pad_list for pin in pad.pins}
+    assert "efpga_pad_15" in owner and "efpga_pad_16" not in owner
+    top = _render("hw/mosaic_soc/mosaic_soc.sv.tpl", kwargs)
+    assert "// The eFPGA fabric (soc.efpga: luts 64, dsps 4, regfiles 4), generated" in top
+    assert "// The eFPGA fabric (soc.efpga: preset small), generated" in _render(
+        "hw/mosaic_soc/mosaic_soc.sv.tpl", _kwargs(DEMO))
+
+
+def test_the_boot_manifest_names_the_custom_counts(tmp_path):
+    artifacts = software_gen.generate_software_artifacts(
+        load_mosaic_yaml(_custom_yaml(tmp_path)), tmp_path / "sw")
+    assert json.loads(artifacts.boot_manifest.read_text())["efpga"] == {
+        "custom": {"luts": 64, "dsps": 4, "regfiles": 4, "pads": 8, "rows": 4, "cols": 7},
+        "registers": "0x200C0000", "window": "0x50000000"}
 
 
 # ── the bitstream in the flash image ─────────────────────────────────

@@ -93,6 +93,10 @@ mosaic_efpga_design() {
   esac
   echo "###       compiling $EFPGA_DESIGN${EFPGA_MORE:+ $EFPGA_MORE} for the eFPGA ..."
   [ -f "$root/efpga/manifest.json" ] || { echo "$MOSAIC_CFG has no eFPGA (soc.efpga)"; return 1; }
+  if [ -n "${EFPGA_MACRO:-}${EFPGA_DELAYS:-}" ] && [ -f "$root/efpga_custom.csv" ]; then
+    echo "$MOSAIC_CFG: a custom fabric has no hardened tiles yet, so no EFPGA_MACRO or EFPGA_DELAYS"
+    return 1
+  fi
   local gen=(python3 util/mosaic_gen/efpga_gen.py --fabric "$root/efpga" --out "$root/efpga_design"
              --shell "$EFPGA_DESIGN") more
   for more in ${EFPGA_MORE:-}; do gen+=(--shell "$more"); done
@@ -102,7 +106,7 @@ mosaic_efpga_design() {
   else
     nix develop "$REPO#efpga" --option warn-dirty false --command "${gen[@]}"
   fi > "$log" 2>&1 || { sed -n '/^ERROR: /,$p' "$log" | head -n 20; echo "eFPGA compilation failed — see $log"; return 1; }
-  sed -n 's/^efpga_gen: \(.* logic cells\|.* estimated at .*\)$/###       \1/p' "$log"
+  sed -n 's/^efpga_gen: \(.* logic cells.*\|.* estimated at .*\)$/###       \1/p' "$log"
   if [ -z "${EFPGA_MACRO:-}" ]; then
     EFPGA_TIMING="not timed (no EFPGA_MACRO)${EFPGA_DIV:+, one cycle in $EFPGA_DIV}"
     return 0

@@ -20,10 +20,11 @@ never on an exit code.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from pathlib import Path
-from typing import Callable, List, Optional, Sequence
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 import yaml
 
@@ -31,6 +32,7 @@ from ..core import REPO_ROOT, SkillResult, user_path
 from .flow_preflight import (Preflight, check_efpga_macro, check_layout_holds_macro,
                              check_pdk, preflight)
 from .flow_runner import FlowRunner
+from util.mosaic_gen import efpga_fabric
 
 DEFAULT_CONFIG = "configs/mosaic_efpga_demo.yaml"
 #: The macro `mosaic efpga macro` (tb/efpga/run_netlist.sh) writes.
@@ -120,23 +122,59 @@ def new_design(name: str, directory: str = ".") -> SkillResult:
                            "about 10 minutes")})
 
 
-def _designs_refused(designs: List[str], preset: str) -> List[str]:
-    errors = [f"no design at {d}" for d in designs if not Path(d).is_file()]
-    if not (REPO_ROOT / "configs/efpga" / f"{preset}.csv").is_file():
-        errors.append(f"no preset {preset} in configs/efpga/")
-    return errors
+def _soc_efpga(config: str) -> Tuple[Dict[str, Any], List[str]]:
+    """The soc.efpga of a configuration, or the errors that refuse it."""
+    if not Path(config).is_file():
+        return {}, [f"no configuration at {config}"]
+    efpga = (yaml.safe_load(Path(config).read_text()).get("soc") or {}).get("efpga")
+    if not efpga:
+        return {}, [f"{config} has no eFPGA (soc.efpga)"]
+    return efpga, [] if "preset" in efpga else efpga_fabric.count_errors(efpga)
 
 
-def check_designs(designs: List[str], *, preset: str = "small",
+def _no_hardened(efpga: Dict[str, Any]) -> str:
+    """The refusal of a macro, its layout or its delays for a custom fabric."""
+    like = efpga_fabric.preset_like(efpga)
+    return "a custom fabric has no hardened tiles yet" + (
+        f": its counts build {like}'s grid, so use preset: {like}" if like else "")
+
+
+def _fabric(preset: Optional[str], config: Optional[str]) -> Tuple[str, Dict[str, Any], List[str]]:
+    """EFPGA_PRESET of check and prove, the soc.efpga it comes from, and the
+    errors: --preset (small by default), or --config's soc.efpga, its preset
+    or the fabric.csv of its counts, written to build/efpga_custom/<the first
+    12 hex digits of its sha256>.csv."""
+    if preset and config:
+        return "", {}, ["give --preset or --config, not both"]
+    efpga, errors = _soc_efpga(config) if config else ({"preset": preset or "small"}, [])
+    if errors:
+        return "", efpga, errors
+    if "preset" in efpga:
+        if not (REPO_ROOT / "configs/efpga" / f"{efpga['preset']}.csv").is_file():
+            errors.append(f"no preset {efpga['preset']} in configs/efpga/")
+        return efpga["preset"], efpga, errors
+    text = efpga_fabric.fabric_of(efpga)[0]
+    csv = REPO_ROOT / "build" / "efpga_custom" / f"{hashlib.sha256(text.encode()).hexdigest()[:12]}.csv"
+    csv.parent.mkdir(parents=True, exist_ok=True)
+    csv.write_text(text)
+    return str(csv), efpga, []
+
+
+def check_designs(designs: List[str], *, preset: Optional[str] = None,
+                  config: Optional[str] = None,
                   macro: Optional[str] = None, runner: Optional[FlowRunner] = None,
                   on_output: Optional[Callable[[str], None]] = None) -> SkillResult:
     """tb/efpga/run_diff.sh: each design's RTL and the fabric configured with
     it get the same random stimulus, and every output it has must agree in
-    every cycle; with --macro, on the hardened fabric's netlist."""
-    designs, macro = [str(user_path(d)) for d in designs], _abs(macro)
-    errors = _designs_refused(designs, preset)
+    every cycle; with --macro, on the hardened fabric's netlist. The fabric is
+    --preset's or --config's (_fabric)."""
+    designs, macro, config = [str(user_path(d)) for d in designs], _abs(macro), _abs(config)
+    preset, efpga, errors = _fabric(preset, config)
+    errors = [f"no design at {d}" for d in designs if not Path(d).is_file()] + errors
     rep = Preflight(stage="efpga")
-    if macro:
+    if macro and efpga and "preset" not in efpga:
+        errors.append(_no_hardened(efpga))
+    elif macro:
         check_efpga_macro(Path(macro).resolve(), rep, current=False)
         check_pdk(REPO_ROOT, rep)
         errors += rep.blocking
@@ -147,19 +185,22 @@ def check_designs(designs: List[str], *, preset: str = "small",
         return _refused("refused before running", errors)
     env = {"EFPGA_PRESET": preset}
     if macro:
-        env["EFPGA_NETLIST"] = _abs(macro)
+        env["EFPGA_NETLIST"] = macro
     return (runner or FlowRunner()).run("efpga-diff", extra_args=[_abs(d) for d in designs],
                                         env=env, on_output=on_output)
 
 
-def prove_designs(designs: List[str], *, preset: str = "small",
+def prove_designs(designs: List[str], *, preset: Optional[str] = None,
+                  config: Optional[str] = None,
                   runner: Optional[FlowRunner] = None,
                   on_output: Optional[Callable[[str], None]] = None) -> SkillResult:
     """tb/efpga/run_equiv.sh: each design's RTL and the fabric configured with
     it proved equal for every input in every cycle (ABC's pdr and dprove), and
-    a negative control of each that must give a counterexample."""
+    a negative control of each that must give a counterexample. The fabric is
+    --preset's or --config's (_fabric)."""
     designs = [str(user_path(d)) for d in designs]
-    errors = _designs_refused(designs, preset)
+    preset, _, errors = _fabric(preset, _abs(config))
+    errors = [f"no design at {d}" for d in designs if not Path(d).is_file()] + errors
     if errors:
         return _refused("refused before running", errors)
     return (runner or FlowRunner()).run("efpga-equiv", extra_args=designs,
@@ -196,6 +237,8 @@ def run_design(design: str, *, config: str = DEFAULT_CONFIG,
     soc = yaml.safe_load(Path(config).read_text()).get("soc") or {}
     if not soc.get("efpga"):
         errors.append(f"{config} has no eFPGA (soc.efpga)")
+    elif "preset" not in soc["efpga"] and (macro or layout or delays):
+        errors.append(_no_hardened(soc["efpga"]))
     generic = (soc.get("memory") or {}).get("sram_kb", 32) == 0
     if test and generic:
         errors.append(f"{config} has no SRAM, so the design runs under "
@@ -271,6 +314,11 @@ def harden(*, config: str, chip: Optional[str] = None,
     for what, p in (("configuration", config), ("slot", chip)):
         if p and not Path(p).is_file():
             return _refused("refused before running", [f"no {what} at {p}"])
+    efpga, errors = _soc_efpga(config)
+    if not errors and "preset" not in efpga:
+        errors.append(_no_hardened(efpga))
+    if errors:
+        return _refused("refused before running", errors)
     tag = tag or default_tag(config, chip)
     rep = preflight("efpga", soc_config=_abs(config), tag=tag,
                     macro=_abs(macro), chip=bool(chip))

@@ -23,10 +23,16 @@ passes only on each runner's verdict line, never on an exit code.
 # medium's netlist needs more than 20 GB to build in Verilator (2026-12-06);
 # its tiles are small's, and `efpga macro --preset medium` checks its wiring.
 ./mosaic efpga check my_design.v --preset medium --macro build/efpga_netlist/fabric_medium
+# On the fabric of a configuration: its preset, or a custom fabric from its
+# soc.efpga counts (luts, dsps, regfiles, pads; docs/efpga.md, "A custom
+# fabric"). A custom fabric has no macro: --macro, --layout, --delays and
+# `harden` refuse it. Preview the grid of a configuration's counts:
+#   python3 util/mosaic_gen/efpga_fabric.py my_soc.yaml build/my_fabric.csv
+./mosaic efpga check my_design.v --config configs/mosaic_efpga_custom.yaml
 
 # The same proved: equal to its RTL on the fabric for every input in every
 # cycle, not for 2000 random ones (Yosys, ABC's pdr and dprove). Minutes.
-./mosaic efpga prove my_design.v [other.v ...] [--preset medium]
+./mosaic efpga prove my_design.v [other.v ...] [--preset medium | --config my_soc.yaml]
 
 # The design loaded by the SoC's firmware from flash and simulated. Minutes.
 ./mosaic efpga run my_design.v --test my_design_test.c
@@ -70,8 +76,17 @@ passes only on each runner's verdict line, never on an exit code.
 | `harden` | `flow/librelane/scripts/efpga_harden.sh` (flow `efpga-harden`): layout, the bench designs timed on it, its netlist bench | `TB PASS block=` |
 
 A design that `does not fit the fabric` names what it needs against what the
-preset has: make it smaller or use a larger preset (`--preset medium` for
-`check`, `soc.efpga.preset` of the configuration for `run`).
+fabric has: make it smaller, use a larger preset (`--preset medium` for
+`check`, `soc.efpga.preset` of the configuration for `run`), or raise the count
+the message names in a custom fabric (`soc.efpga.luts`, `dsps`, `regfiles`).
+`needs 1 MULADD and the fabric has 0` is a design with `efpga_muladd`, and
+`needs 4 RegFile_32x4 and the fabric has 0` one whose memory Yosys put in
+RegFiles, on a fabric without them: every preset. A `*` of operands of 8 bits or less goes to a DSP
+by itself on a fabric that has them, and to logic cells on one that has not.
+
+`prove` reporting `unknown` stopped at `EQUIV_TIMEOUT` (600 s an engine)
+without a verdict. A multiplier is slow for `pdr`: `mac_regs` took 44 minutes
+(2026-12-11), so prove a design with DSPs with `EQUIV_TIMEOUT=3600`.
 
 A design `run` refuses to time (`### RESULT: refused`) fails setup or hold at
 its clock division. Ask for a larger one with `--div`, up to 16, or shorten the

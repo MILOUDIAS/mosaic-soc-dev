@@ -976,10 +976,12 @@ def cmd_efpga(args):
     if args.efpga_cmd == "new":
         result = efpga.new_design(args.name, args.dir)
     elif args.efpga_cmd == "check":
-        result = efpga.check_designs(args.design, preset=args.preset, macro=args.macro,
+        result = efpga.check_designs(args.design, preset=args.preset, config=args.config,
+                                     macro=args.macro,
                                      on_output=output)
     elif args.efpga_cmd == "prove":
-        result = efpga.prove_designs(args.design, preset=args.preset, on_output=output)
+        result = efpga.prove_designs(args.design, preset=args.preset, config=args.config,
+                                     on_output=output)
     elif args.efpga_cmd == "run":
         result = efpga.run_design(args.design, config=args.config, test=args.test,
                                   more=args.more, macro=args.macro, layout=args.layout, div=args.div,
@@ -1803,8 +1805,11 @@ def main():
                       "(minutes; no test needed)")
     ef_check.add_argument("design", nargs="+",
                           help="modules named after their files, with the shell's ports")
-    ef_check.add_argument("--preset", default="small",
-                          help="the fabric, configs/efpga/<preset>.csv (default: %(default)s)")
+    ef_check.add_argument("--preset",
+                          help="the fabric, configs/efpga/<preset>.csv (default: small)")
+    ef_check.add_argument("--config",
+                          help="instead of --preset, the fabric of a SoC configuration's "
+                               "soc.efpga: its preset or its counts")
     ef_check.add_argument("--macro", help="the fabric hardened (mosaic efpga macro): check "
                                            "on its netlist instead of the RTL")
     ef_prove = ef_sub.add_parser(
@@ -1812,8 +1817,11 @@ def main():
                       "every cycle (formal, minutes; no test needed)")
     ef_prove.add_argument("design", nargs="+",
                           help="modules named after their files, with the shell's ports")
-    ef_prove.add_argument("--preset", default="small",
-                          help="the fabric, configs/efpga/<preset>.csv (default: %(default)s)")
+    ef_prove.add_argument("--preset",
+                          help="the fabric, configs/efpga/<preset>.csv (default: small)")
+    ef_prove.add_argument("--config",
+                          help="instead of --preset, the fabric of a SoC configuration's "
+                               "soc.efpga: its preset or its counts")
     ef_run = ef_sub.add_parser(
         "run", help="A Verilog design in the SoC's eFPGA, loaded by its firmware and simulated")
     ef_run.add_argument("design", help="a module named after its file, with the shell's ports")

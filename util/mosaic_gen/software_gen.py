@@ -40,11 +40,13 @@ try:
         CORE_SPECS, EFPGA_WINDOW_BASE, EFPGA_WINDOW_SIZE, expanded_user_peripherals,
         resolved_capabilities,
     )
+    from . import efpga_fabric
 except ImportError:  # Direct execution from util/mosaic_gen.
     from core_registry import (
         CORE_SPECS, EFPGA_WINDOW_BASE, EFPGA_WINDOW_SIZE, expanded_user_peripherals,
         resolved_capabilities,
     )
+    import efpga_fabric
 
 if TYPE_CHECKING:
     try:
@@ -1579,8 +1581,10 @@ def _boot_manifest(
     }
     if getattr(cfg, "efpga", None):
         # Where pack_flash.py's bitstream entry goes (hw/efpga/mosaic_efpga.sv).
+        fabric = ({"preset": cfg.efpga["preset"]} if "preset" in cfg.efpga
+                  else {"custom": efpga_fabric.fabric_of(cfg.efpga)[1]})
         manifest["efpga"] = {
-            "preset": cfg.efpga["preset"],
+            **fabric,
             "registers": _hex32(AO_PERIPHERAL_BASE + EFPGA_OFFSET),
             "window": _hex32(EFPGA_WINDOW_BASE),
         }

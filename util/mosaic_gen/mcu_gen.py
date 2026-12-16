@@ -359,13 +359,15 @@ def main():
         import efpga_gen
 
         efpga_out = generated_root / "efpga"
-        geometry = efpga_gen.soc_fabric(efpga["preset"], efpga_out)["geometry"]
+        geometry = efpga_gen.soc_fabric(efpga, efpga_out)["geometry"]
+        fabric = efpga_gen.efpga_fabric.describe(efpga)
         if efpga["pads"] != 2 * geometry["rows"]:  # configs/pad_cfg.py counted them
-            parser.error(f"preset {efpga['preset']}: {efpga['pads']} pads in its csv, "
+            parser.error(f"soc.efpga {fabric}: {efpga['pads']} pads in its csv, "
                          f"{geometry['rows']} rows in its fabric")
         kwargs["xheep"].add_extension("efpga", {**efpga, **geometry})
         sources = (efpga_out / "fabric.f").read_text().split()
-        for output in [efpga_out / "soc.f", efpga_out / "efpga_inst.vh",
+        custom = [generated_root / "efpga_custom.csv"] if "preset" not in efpga else []
+        for output in [*custom, efpga_out / "soc.f", efpga_out / "efpga_inst.vh",
                        efpga_out / "manifest.json", *map(pathlib.Path, sources)]:
             generated_records.append(
                 {
@@ -374,7 +376,9 @@ def main():
                     "generator": "efpga_gen",
                 }
             )
-        print(f"{Colors.GREEN}[MCU-GEN]{Colors.RESET} eFPGA fabric {efpga['preset']} ready")
+        print(f"{Colors.GREEN}[MCU-GEN]{Colors.RESET} eFPGA fabric ({fabric}) ready"
+              + ("" if "preset" in efpga
+                 else f": {efpga_gen.efpga_fabric.summary(efpga_gen.efpga_fabric.fabric_of(efpga)[1])}"))
 
     def output_for_template(tpl_path):
         tpl_path = pathlib.Path(tpl_path).resolve()

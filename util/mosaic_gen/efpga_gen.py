@@ -69,6 +69,11 @@ import tempfile
 import zlib
 from pathlib import Path
 
+try:
+    from . import efpga_fabric
+except ImportError:  # run as a script, or util/mosaic_gen on sys.path
+    import efpga_fabric
+
 FABULOUS = "2.2.0"  # util/efpga-requirements.txt pins the same release (tested)
 # Tool -> (command that prints its version, the line that output must contain).
 # Yosys and nextpnr come from flake.lock; bit_gen has no version flag and is
@@ -80,17 +85,23 @@ PINS = {
 }
 FIX = "nix develop .#efpga   (see docs/efpga.md)"
 REPO = Path(__file__).resolve().parents[2]
+DSP_MAP = Path(__file__).resolve().parent / "efpga_dsp_map.v"
+MULADD_CELL = REPO / "hw" / "efpga" / "efpga_muladd_cell.v"
 LOCK = REPO / "util" / "efpga-requirements.txt"
 STAMP = ".efpga_gen"  # holds the path of a directory this script made, and may delete
 SYNC = 0xFAB0FAB1  # the word before the first frame of a bit_gen bitstream, and of a stream
 UNLOAD = 0xFAB20000  # the word after it in an unload stream, with the tag in bits [15:0]
-# The cells stream_words() was written for. FABULOUS_LC is the only one with a
-# function: a LUT, whose output the feature <tile>.<bel>.FF takes from its
-# flip-flop instead. The others pass or select signals; MUX8LUT can invert one
-# only when its data inputs differ, which they do not while every cell output
-# is 0 (the pad cell inverts its output enable on the way out).
+# The cells stream_words() was written for. FABULOUS_LC has a function, a LUT,
+# whose output the feature <tile>.<bel>.FF takes from its flip-flop instead;
+# MULADD and RegFile_32x4 have one too, and their output switches
+# (OUTPUT_SWITCHES) at 0 take their outputs from their registers. The others
+# pass or select signals; MUX8LUT can invert one only when its data inputs
+# differ, and they are its tile's logic-cell outputs (LUT4AB: A = LA_O), all
+# 0 while every logic cell is on its flip-flop (the pad cell inverts its
+# output enable on the way out).
 CELLS = {"FABULOUS_LC", "MUX8LUT_frame_config_mux", "IO_1_bidirectional_frame_config_pass",
-         "InPass4_frame_config_mux", "OutPass4_frame_config_mux", "Config_access"}
+         "InPass4_frame_config_mux", "OutPass4_frame_config_mux", "Config_access",
+         "MULADD", "RegFile_32x4"}
 
 
 def tool_env(environ, home):
@@ -600,21 +611,63 @@ def utilisation(log):
             for m in re.finditer(r"^Info:\s+(\S+):\s+(\d+)/\s*(\d+)\s", table, re.M)}
 
 
-def _place(design, argv, env, log):
+# The cells a custom fabric has as many of as its soc.efpga count says.
+COUNTED = {"FABULOUS_LC": "luts", "MULADD": "dsps", "RegFile_32x4": "regfiles"}
+
+
+def _too_large(design, over, log):
+    keys = [COUNTED[bel] for _, bel, _ in over if bel in COUNTED]
+    return RuntimeError(
+        f"{design} does not fit the fabric: it needs "
+        + "; ".join(f"{used} {bel} and the fabric has {available}" for used, bel, available in over)
+        + ". A larger preset (configs/efpga/)"
+        + "".join(f" or a larger soc.efpga.{key}" for key in keys) + f" has more. See {log}")
+
+
+def _place(design, argv, env, log, fabric_cells=None):
     """nextpnr on a design; a design too large for the fabric is named with
-    what it needs, not with the first cell nextpnr could not place."""
+    what it needs, not with the first cell nextpnr could not place. With
+    ``fabric_cells``, the BEL types of the fabric, a design that needs a
+    counted cell the fabric has none of is refused before nextpnr, which
+    would not name it."""
+    if fabric_cells is not None:
+        cells = next(iter(json.loads(Path(argv[argv.index("--json") + 1]).read_text())
+                          ["modules"].values()))["cells"].values()
+        missing = [(sum(c["type"] == bel for c in cells), bel, 0) for bel in COUNTED
+                   if bel not in fabric_cells and any(c["type"] == bel for c in cells)]
+        if missing:
+            raise _too_large(design, missing, log)
     try:
         _run(argv, env, log)
     except RuntimeError:
-        over = [f"{used} {bel} and the fabric has {available}"
+        over = [(used, bel, available)
                 for bel, (used, available) in utilisation(log.read_text()).items() if used > available]
         if over:
-            raise RuntimeError(f"{design} does not fit the fabric: it needs {'; '.join(over)}. "
-                               f"A larger preset (configs/efpga/) has more. See {log}") from None
+            raise _too_large(design, over, log) from None
         raise
-    lc = utilisation(log.read_text()).get("FABULOUS_LC")
-    if lc:
-        print(f"efpga_gen: {design} uses {lc[0]} of {lc[1]} logic cells", flush=True)
+    used = utilisation(log.read_text())
+    if "FABULOUS_LC" in used:
+        print(f"efpga_gen: {design} uses " + ", ".join(
+            f"{used[bel][0]} of {used[bel][1]} {name}" for bel, name in (
+                ("FABULOUS_LC", "logic cells"), ("MULADD", "DSPs"), ("RegFile_32x4", "RegFiles"))
+            if bel in used), flush=True)
+
+
+def _synth_script(stem, proj, dsp):
+    """The Yosys script that synthesizes a design for the fabric of ``proj``
+    into ``stem``.json. On a fabric with MULADD (``dsp``), the multiplies are
+    cut into pieces of 8 by 8 bits and mapped to it (efpga_dsp_map.v) before
+    synth_fabulous's coarse stage, whose alumacc would make them adders."""
+    synth = f"synth_fabulous -top top_wrapper -extra-plib {proj}/user_design/custom_prims.v"
+    if not dsp:
+        return synth.replace(" -extra-plib", f" -json {stem}.json -extra-plib")
+    return "; ".join([
+        f"{synth} -run :coarse", "wreduce",
+        "techmap -map +/mul2dsp.v -D DSP_A_MAXWIDTH=8 -D DSP_B_MAXWIDTH=8 "
+        "-D DSP_A_MINWIDTH=2 -D DSP_B_MINWIDTH=2 -D DSP_NAME=$__MUL8X8",
+        "select a:mul2dsp", "setattr -unset mul2dsp", "opt_expr -fine", "wreduce", "select -clear",
+        f"techmap -map {DSP_MAP}", "chtype -set $mul t:$__soft_mul",
+        f"{synth} -json {stem}.json -run coarse:"])
 
 
 # nextpnr 0.9 (generic/viaduct/fabulous/fabulous.cc) takes from a fabric only
@@ -664,6 +717,147 @@ def _frames(bitstream, rows):
     return [words[i:i + size] for i in range(start, len(words) - 1, size)], words[-1]
 
 
+# The output switches of the cells whose output can follow their inputs, by
+# cell: (its file, [(the switch's FASM feature, FABulous's line that makes
+# the output combinational when the switch's bit is 0, ours that takes it
+# from the register then, input pins, output pins, whether an output bit
+# follows only the input bits at or below it)]). Every configuration bit is
+# 0 before a configuration and after a clear, a RegFile then holding what it
+# held: with FABulous's lines, a route left at its multiplexer's input 0 can
+# close a loop through MULADD (Q = A * B + C, a carry runs upward) or a
+# RegFile (its read data follows its read address), and the loop can
+# oscillate. With ours (register_by_default), no output follows an input
+# until a design's configuration says so; the compile flips the switch of
+# each output a design uses (flip_output_switches).
+OUTPUT_SWITCHES = {
+    "RegFile_32x4": ("RegFile_32x4.v", [
+        ("AD_reg", "assign AD = ConfigBits[0] ? AD_reg : AD_comb;",
+         "assign AD = ConfigBits[0] ? AD_comb : AD_reg;", r"A_ADR(\d+)", r"AD(\d+)", False),
+        ("BD_reg", "assign BD = ConfigBits[1] ? BD_reg : BD_comb;",
+         "assign BD = ConfigBits[1] ? BD_comb : BD_reg;", r"B_ADR(\d+)", r"BD(\d+)", False)]),
+    "MULADD": ("MULADD.v", [
+        ("ACCout", "assign Q = ConfigBits[5] ? ACC : sum;",
+         "assign Q = ConfigBits[5] ? sum : ACC;", r"[ABC](\d+)", r"Q(\d+)", True)]),
+}
+
+
+def register_by_default(proj):
+    """Our copies of the cells of OUTPUT_SWITCHES in the fabric project
+    ``proj``: each output switch's line replaced by ours. A file that holds
+    neither line is not the code this was written for."""
+    for name, switches in OUTPUT_SWITCHES.values():
+        for path in Path(proj, "Tile").rglob(name):
+            text = path.read_text()
+            for _, fabulous, ours, *_ in switches:
+                if ours not in text and fabulous not in text:
+                    raise RuntimeError(f"{path}: not the FABulous 2.2.0 code this script "
+                                       f"changes, `{fabulous}`")
+                text = text.replace(fabulous, ours)
+            path.write_text(text)
+
+
+def zero_config_loops(proj):
+    """The loops of the fabric of ``proj`` with every configuration bit at 0
+    that pass through a cell of OUTPUT_SWITCHES whose file in ``proj`` has
+    FABulous's line, each a list of "<tile>.<wire>".
+
+    Each multiplexer then takes its input 0: the last wire of
+    ``assign <out>_input = {...}`` in its tile type's switch matrix; a wire of
+    one input is always connected, as is every wire between two tiles
+    (.FABulous/pips.txt). A fabric without such cells has no such loop.
+    """
+    proj = Path(proj)
+    combinational = {cell: [sw for sw in switches if any(
+                         sw[1] in path.read_text() for path in (proj / "Tile").rglob(name))]
+                     for cell, (name, switches) in OUTPUT_SWITCHES.items()}
+    arcs = []
+    for fields in (line.split(",") for line in
+                   (proj / ".FABulous" / "bel.txt").read_text().splitlines()):
+        for _, _, _, ins, outs, upward in combinational.get(fields[4] if len(fields) > 4 else "", []):
+            pins = [(p, re.fullmatch(ins, p), re.fullmatch(outs, p)) for p in fields[5:]]
+            arcs += [(f"{fields[0]}.{a}", f"{fields[0]}.{b}")
+                     for a, i, _ in pins if i for b, _, o in pins
+                     if o and (not upward or int(o[1]) >= int(i[1]))]
+    if not arcs:
+        return []
+    rows = (proj / "fabric.csv").read_text().split("FabricBegin", 1)[1].split("FabricEnd", 1)[0]
+    types = {f"X{x}Y{y}": cell.strip()
+             for y, row in enumerate(rows.strip().splitlines())
+             for x, cell in enumerate(re.sub(r"#.*", "", row).split(","))}
+    zero = {}
+    for kind in set(types.values()) - {"", "NULL"}:
+        text = "".join(p.read_text() for p in (proj / "Tile").rglob(f"{kind}_switch_matrix.v"))
+        zero[kind] = {m[1]: m[2].split(",")[-1].strip()
+                      for m in re.finditer(r"assign (\w+)_input = \{([^}]*)\};", text)}
+        zero[kind].update(re.findall(r"^assign (\w+) = (\w+);", text, re.M))
+    edges = {}
+    for line in (proj / ".FABulous" / "pips.txt").read_text().splitlines():
+        fields = line.split(",")
+        if line.startswith("#") or len(fields) < 4:
+            continue
+        src, dst = f"{fields[0]}.{fields[1]}", f"{fields[2]}.{fields[3]}"
+        chosen = zero.get(types.get(fields[2]), {}).get(fields[3])
+        if fields[0] != fields[2] or chosen in (None, fields[1]):
+            edges.setdefault(src, []).append(dst)
+    for src, dst in arcs:
+        edges.setdefault(src, []).append(dst)
+    component = _components(edges)
+    loops, reported = [], set()
+    for src, dst in arcs:
+        if component.get(src) is None or component[src] != component.get(dst) \
+                or component[src] in reported:
+            continue
+        reported.add(component[src])
+        back, todo = {dst: None}, [dst]  # the way from dst back to src
+        while src not in back:
+            node = todo.pop(0)
+            for nxt in edges.get(node, []):
+                if nxt not in back and component.get(nxt) == component[src]:
+                    back[nxt] = node
+                    todo.append(nxt)
+        path, node = [], src
+        while node is not None:
+            path.append(node)
+            node = back[node]
+        loops.append(path[::-1])
+    return loops
+
+
+def _components(edges):
+    """{node: number of its strongly connected component} of a directed graph
+    {node: [successors]} (Kosaraju, without recursion)."""
+    order, seen = [], set()
+    for start in list(edges):
+        if start in seen:
+            continue
+        seen.add(start)
+        stack = [(start, iter(edges.get(start, [])))]
+        while stack:
+            node, rest = stack[-1]
+            nxt = next(rest, None)
+            if nxt is None:
+                order.append(node)
+                stack.pop()
+            elif nxt not in seen:
+                seen.add(nxt)
+                stack.append((nxt, iter(edges.get(nxt, []))))
+    reverse = {}
+    for node, succs in edges.items():
+        for nxt in succs:
+            reverse.setdefault(nxt, []).append(node)
+    component = {}
+    for start in reversed(order):
+        if start in component:
+            continue
+        component[start], todo = start, [start]
+        while todo:
+            for prev in reverse.get(todo.pop(), []):
+                if prev not in component:
+                    component[prev] = start
+                    todo.append(prev)
+    return component
+
+
 def seal(head, frames, end):
     """A stream as mosaic_efpga's loader takes it: ``head`` (the sync word, and
     the tag word of an unload), each frame followed by its check word, the end
@@ -679,7 +873,7 @@ def seal(head, frames, end):
     return words
 
 
-def stream_words(bitstream, registered, tagged, rows, cells):
+def stream_words(bitstream, registered, tagged, rows, cells, switches=None):
     """The words mosaic_efpga's loader takes for one bit_gen bitstream.
 
     A configuration is written one frame at a time, so the fabric passes
@@ -693,8 +887,10 @@ def stream_words(bitstream, registered, tagged, rows, cells):
     four passes: the frames of ``registered`` alone; every frame of the
     design with those bits still set and the tag bits at 0; the frames that
     hold such a bit, as designed but for the tag; then the frames of the tag,
-    as designed. No cell output is combinational while a function or a route
-    is incomplete. The loader has put every flip-flop at 0 and keeps the clock
+    as designed. ``switches`` sets every output switch of the fabric's
+    MULADD and RegFile_32x4 cells (OUTPUT_SWITCHES), whose output comes from
+    its register at 0: those bits stay at 0 until the third pass. No cell
+    output is combinational while a function or a route is incomplete. The loader has put every flip-flop at 0 and keeps the clock
     stopped, so until the third pass every cell output is 0 and nothing inside
     the fabric can invert a signal. The tag comes last, so a fabric whose tag
     and check are set holds a whole design. Sealed by seal(), without
@@ -705,6 +901,7 @@ def stream_words(bitstream, registered, tagged, rows, cells):
             [f[0] for f in design[0]] == [f[0] for f in mask[0]] == [f[0] for f in tags[0]]):
         raise RuntimeError("the bitstreams are not frames of the same fabric")
     (design, end), mask, tags = design, mask[0], tags[0]
+    off = _switch_frames(switches, rows, design)
     held = [i for i, frame in enumerate(mask) if any(frame[1:])]
     if sum(bin(word).count("1") for i in held for word in mask[i][1:]) != cells:
         raise RuntimeError("the bitstream of the flip-flop outputs does not set one bit per cell")
@@ -712,38 +909,82 @@ def stream_words(bitstream, registered, tagged, rows, cells):
         raise RuntimeError("a bit of the tag is also a flip-flop output selection")
     untagged = [d[:1] + [a & ~t for a, t in zip(d[1:], tf[1:])] for d, tf in zip(design, tags)]
     frames = [mask[i] for i in held]
-    frames += [d[:1] + [a | b for a, b in zip(d[1:], m[1:])] for d, m in zip(untagged, mask)]
-    frames += [untagged[i] for i in held]
+    frames += [d[:1] + [a & ~s | b for a, b, s in zip(d[1:], m[1:], o[1:])]
+               for d, m, o in zip(untagged, mask, off)]
+    frames += [untagged[i] for i in sorted(set(held) | {i for i, o in enumerate(off) if any(o[1:])})]
     frames += [design[i] for i, tf in enumerate(tags) if any(tf[1:])]
     return seal([SYNC], frames, end)
 
 
-def unload_words(bitstream, unload, registered, rows, tag):
+def _switch_frames(switches, rows, design):
+    """The frames of the bitstream ``switches``, or frames of zeros shaped as
+    ``design``'s."""
+    if switches is None:
+        return [d[:1] + [0] * len(d[1:]) for d in design]
+    off = _frames(switches, rows)
+    if not off or [f[0] for f in off[0]] != [f[0] for f in design]:
+        raise RuntimeError("the bitstreams are not frames of the same fabric")
+    return off[0]
+
+
+def set_output_switches(fasm, pnr):
+    """``fasm`` with the output switches (OUTPUT_SWITCHES) of the cells nextpnr
+    placed in our sense (register_by_default): of each placed MULADD and
+    RegFile_32x4 of ``pnr``, nextpnr's netlist (its --write JSON), the switch
+    is set when the design reads one of its outputs and FABulous's parameter
+    of the same name leaves it combinational. An output nobody reads stays on
+    its register."""
+    module = next(iter(json.loads(pnr)["modules"].values()))
+    readers = {}
+    for bits in [port["bits"] for port in module["ports"].values()] + [
+            bits for cell in module["cells"].values() for bits in cell["connections"].values()]:
+        for bit in bits:
+            readers[bit] = readers.get(bit, 0) + 1
+    drop, ours = set(), []
+    for cell in module["cells"].values():
+        if cell["type"] not in OUTPUT_SWITCHES:
+            continue
+        place = cell["attributes"]["NEXTPNR_BEL"].replace("/", ".")
+        for feature, _, _, _, outs, _ in OUTPUT_SWITCHES[cell["type"]][1]:
+            drop.add(f"{place}.{feature}")
+            read = any(readers[bit] > 1 for pin, bits in cell["connections"].items()
+                       if re.fullmatch(outs, pin) for bit in bits)
+            if read and not str(cell["parameters"].get(feature, "0")).strip("0"):
+                ours.append(f"{place}.{feature}")
+    return "".join(f"{line}\n" for line in fasm.splitlines() if line not in drop) + "".join(
+        f"{feature}\n" for feature in sorted(ours))
+
+
+def unload_words(bitstream, unload, registered, rows, tag, switches=None):
     """The words that remove the design of ``bitstream`` (its unload_fasm in
     ``unload``) from the fabric: the tag word, then the frames that hold a
-    flip-flop output selection, as the design has them but with every cell on
-    its flip-flop, then every frame of ``unload``. The first part only removes
+    flip-flop output selection or an output switch (``switches``, see
+    stream_words), as the design has them but with every cell output on its
+    flip-flop or register, then every frame of ``unload``. The first part only removes
     paths; once every cell output comes from a flip-flop, a LUT function or an
     enable reaches nothing but a flip-flop, whose clock is stopped."""
     design, gone, mask = (_frames(data, rows) for data in (bitstream, unload, registered))
     if not design or not gone or not mask or not (
             [f[0] for f in design[0]] == [f[0] for f in gone[0]] == [f[0] for f in mask[0]]):
         raise RuntimeError("the bitstreams are not frames of the same fabric")
-    if any(m & ~u for uf, mf in zip(gone[0], mask[0]) for u, m in zip(uf[1:], mf[1:])):
+    off = _switch_frames(switches, rows, design[0])
+    if any(m & ~u | o & u for uf, mf, of in zip(gone[0], mask[0], off)
+           for u, m, o in zip(uf[1:], mf[1:], of[1:])):
         raise RuntimeError("the unload does not put every cell on its flip-flop")
-    first = [d[:1] + [a | b for a, b in zip(d[1:], m[1:])]
-             for d, m in zip(design[0], mask[0]) if any(m[1:])]
+    first = [d[:1] + [(a | b) & ~s for a, b, s in zip(d[1:], m[1:], o[1:])]
+             for d, m, o in zip(design[0], mask[0], off) if any(m[1:]) or any(o[1:])]
     return seal([SYNC, UNLOAD | tag], first + gone[0], gone[1])
 
 
-def unload_fasm(fasm, flops):
+def unload_fasm(fasm, flops, switches=()):
     """The configuration that takes a design out of the fabric safely.
 
     Clearing a design that has run can oscillate: its flip-flops hold values,
     and a half-cleared LUT or route can then feed itself. This is the design
     with every one of the ``flops`` logic cells switched to its flip-flop
     output, its LUT functions and reset values at 0, and each flip-flop's
-    enable and reset back on their constants (LUT4AB tiles: VCC and GND).
+    enable and reset back on their constants (LUT4AB tiles: VCC and GND),
+    and the output ``switches`` (the features of OUTPUT_SWITCHES) off.
     Nothing else changes, the routes and the tag included. Written after
     unload_words' first part, once every cell output comes from its
     flip-flop, none of these bits reaches anything but a flip-flop, whose
@@ -753,7 +994,8 @@ def unload_fasm(fasm, flops):
     cells = tuple(f"{cell[0]}.{cell[3]}." for cell in flops)
     kept = [line for line in fasm.splitlines()
             if not (line.startswith(cells) and line.split(".", 2)[2].startswith(
-                ("INIT[", "FF", "SET_NORESET")) or re.search(r"\.L[A-H]_(EN|SR)$", line))]
+                ("INIT[", "FF", "SET_NORESET")) or re.search(r"\.L[A-H]_(EN|SR)$", line)
+                or line in switches)]
     return "".join(f"{line}\n" for line in kept + [f"{cell}FF" for cell in cells])
 
 
@@ -929,7 +1171,12 @@ def generate(preset, out, designs=(), environ=None, delays=None):
     _run(["FABulous", "create-project", str(proj)], env, out / "create-project.log")
     drop_pdk(proj / ".FABulous" / ".env")
     shutil.copyfile(preset, proj / "fabric.csv")
+    register_by_default(proj)
     _run(["FABulous", "-p", str(proj), "run", "load_fabric; run_fab"], env, out / "run_fab.log")
+    loops = zero_config_loops(proj)
+    if loops:
+        raise RuntimeError(f"{preset}: the unconfigured fabric loops: "
+                           + "; ".join(" -> ".join(loop) for loop in loops))
 
     top = proj / "Fabric" / "eFPGA_top.v"
     geometry = {
@@ -1036,10 +1283,15 @@ def _compile(proj, geometry, inst, out, designs, env, files, label, delays=None)
         f"{cell[0]}.{cell[3]}.FF\n" for cell in flops))
     features = tag_features(inst, (proj / ".FABulous" / "bel.v2.txt").read_text())
     (order / "tagged.fasm").write_text("".join(f"{bit}\n" for bits in features for bit in bits))
-    for name in ("registered", "tagged"):
+    switches = [f"{cell[0]}.{cell[3]}.{switch[0]}" for cell in cells
+                if cell[4] in OUTPUT_SWITCHES for switch in OUTPUT_SWITCHES[cell[4]][1]]
+    if switches:
+        (order / "switches.fasm").write_text("".join(f"{bit}\n" for bit in switches))
+    for name in ("registered", "tagged") + ("switches",) * bool(switches):
         _run(["bit_gen", "-genBitstream", str(order / f"{name}.fasm"), spec,
               str(order / f"{name}.bin")], env, order / f"{name}.bit_gen.log")
         files.append(order / f"{name}.bin")
+    off = (order / "switches.bin").read_bytes() if switches else None
     (out / "bitstream").mkdir()
     for design, wrapper in designs:
         stem = out / "bitstream" / design.stem
@@ -1052,15 +1304,14 @@ def _compile(proj, geometry, inst, out, designs, env, files, label, delays=None)
                 name: (port["direction"], len(port["bits"]))
                 for name, port in module["ports"].items()}, geometry))
             files.append(wrapper)
-        _run(["yosys", "-q", "-p",
-              f"synth_fabulous -top top_wrapper -json {stem}.json "
-              f"-extra-plib {proj}/user_design/custom_prims.v",
-              str(wrapper), str(design)], env, Path(f"{stem}.yosys.log"))
+        _run(["yosys", "-q", "-p", _synth_script(stem, proj, "MULADD" in {c[4] for c in cells}),
+              str(wrapper), str(MULADD_CELL), str(design)], env, Path(f"{stem}.yosys.log"))
         # With delays, a clock under nextpnr's 12 MHz target is an estimate
         # to print, not a failure: the STA on the macro decides.
         _place(design.stem, ["nextpnr-generic", "--uarch", "fabulous", "--json", f"{stem}.json",
-                             "-o", f"fasm={stem}.fasm"] + ["--timing-allow-fail"] * bool(delays),
-               {**env, "FAB_ROOT": str(root)}, Path(f"{stem}.nextpnr.log"))
+                             "-o", f"fasm={stem}.fasm", "--write", f"{stem}.pnr.json"]
+               + ["--timing-allow-fail"] * bool(delays),
+               {**env, "FAB_ROOT": str(root)}, Path(f"{stem}.nextpnr.log"), {c[4] for c in cells})
         found = delays and estimate(Path(f"{stem}.nextpnr.log").read_text())
         if found:
             estimates[design.stem] = {"clock": found[0], "mhz": found[1], "corner": corner}
@@ -1069,6 +1320,8 @@ def _compile(proj, geometry, inst, out, designs, env, files, label, delays=None)
         # The tag names the design in the fabric's own latches, where the
         # loader finds it after a reset; an unload stream must carry it.
         fasm = Path(f"{stem}.fasm").read_text()
+        if switches:
+            fasm = set_output_switches(fasm, Path(f"{stem}.pnr.json").read_text())
         tag = int(hashlib.sha256(fasm.encode()).hexdigest()[:4], 16) or 1
         if set(fasm.split()) & {bit for bits in features for bit in bits} or tag in tags.values():
             raise RuntimeError(f"{design}: uses a bit of the tag, or another design has its tag")
@@ -1076,15 +1329,15 @@ def _compile(proj, geometry, inst, out, designs, env, files, label, delays=None)
         fasm += f"# the tag of this design, {tag:#06x}, and its check\n" + "".join(
             f"{line}\n" for line in tag_lines(tag, features))
         Path(f"{stem}.fasm").write_text(fasm)
-        Path(f"{stem}.unload.fasm").write_text(unload_fasm(fasm, flops))
+        Path(f"{stem}.unload.fasm").write_text(unload_fasm(fasm, flops, switches))
         for name in (stem, f"{stem}.unload"):
             _run(["bit_gen", "-genBitstream", f"{name}.fasm", spec, f"{name}.bin"],
                  env, Path(f"{name}.bit_gen.log"))
         bitstream, registered = Path(f"{stem}.bin").read_bytes(), (order / "registered.bin").read_bytes()
         words = stream_words(bitstream, registered, (order / "tagged.bin").read_bytes(),
-                             geometry["rows"], len(flops))
+                             geometry["rows"], len(flops), off)
         unload = unload_words(bitstream, Path(f"{stem}.unload.bin").read_bytes(), registered,
-                              geometry["rows"], tag)
+                              geometry["rows"], tag, off)
         for name, stream in ((stem, words), (f"{stem}.unload", unload)):
             Path(f"{name}.hex").write_text("".join(f"{word:08x}\n" for word in stream))
         files += [Path(f"{stem}{ext}") for ext in (".bin", ".hex", ".unload.bin", ".unload.hex")]
@@ -1099,26 +1352,50 @@ def preset_pads(preset):
     return 2 * sum(line.split(",")[0].strip() == "W_IO" for line in grid.splitlines())
 
 
-def soc_fabric(preset, out):
-    """The fabric of the preset ``configs/efpga/<preset>.csv`` for a generated
-    SoC (``soc.efpga``), in ``out`` inside its bundle; mcu_gen calls this.
+def efpga_pads(efpga):
+    """The pads of the fabric of ``soc.efpga`` ``efpga``: its preset's, or as
+    many as its counts built (efpga_fabric.py)."""
+    if "preset" in efpga:
+        return preset_pads(REPO / "configs" / "efpga" / f"{efpga['preset']}.csv")
+    return efpga_fabric.fabric_of(efpga)[1]["pads"]
 
-    A fabric already there is kept: the bundle's key covers the preset, this
-    script and the requirements file, so the same key means the same fabric,
-    and manifest.json is written last. ``out``/soc.f lists the Verilog of the
-    fabric core and of hw/efpga/mosaic_efpga.sv, which the SoC compiles.
-    Returns the manifest.
+
+def fabric_csv(efpga, out):
+    """The fabric.csv of ``soc.efpga`` ``efpga``: configs/efpga/<preset>.csv,
+    or the one efpga_fabric.py writes for its counts, efpga_custom.csv next to
+    ``out``."""
+    if "preset" in efpga:
+        return REPO / "configs" / "efpga" / f"{efpga['preset']}.csv"
+    csv = Path(out).resolve().parent / "efpga_custom.csv"
+    csv.parent.mkdir(parents=True, exist_ok=True)
+    csv.write_text(efpga_fabric.fabric_of(efpga)[0])
+    return csv
+
+
+def soc_fabric(efpga, out):
+    """The fabric of ``soc.efpga`` ``efpga`` (a preset or counts) for a
+    generated SoC, in ``out`` inside its bundle; mcu_gen calls this.
+
+    A fabric already there is kept when its manifest.json, written last,
+    names the same fabric.csv. ``out``/soc.f lists the Verilog of the fabric
+    core and of hw/efpga/mosaic_efpga.sv, which the SoC compiles. Returns the
+    manifest.
     """
     out = Path(out).resolve()
-    if not (out / "manifest.json").is_file():
-        gen = [sys.executable, str(Path(__file__).resolve()),
-               "--preset", str(REPO / "configs" / "efpga" / f"{preset}.csv"), "--out", str(out)]
+    csv = fabric_csv(efpga, out)
+    key, sha = os.path.relpath(csv, REPO), _sha256(csv)
+    kept = out / "manifest.json"
+    if not (kept.is_file()
+            and json.loads(kept.read_text()).get("inputs", {key: sha}).get(key) == sha):
+        gen = [sys.executable, str(Path(__file__).resolve()), "--preset", str(csv), "--out", str(out)]
         if shutil.which("FABulous") is None:  # looked up, not run
             gen = ["nix", "develop", f"{REPO}#efpga", "--option", "warn-dirty", "false",
                    "--command", "python3", *gen[1:]]
         if subprocess.run(gen, cwd=REPO).returncode:
-            raise RuntimeError(f"efpga_gen: the fabric of preset {preset!r} was not generated")
-    manifest = json.loads((out / "manifest.json").read_text())
+            name = (f"fabric of preset {efpga['preset']!r}" if "preset" in efpga
+                    else f"custom fabric ({efpga_fabric.describe(efpga)})")
+            raise RuntimeError(f"efpga_gen: the {name} was not generated")
+    manifest = json.loads(kept.read_text())
     files = (out / "fabric.f").read_text().split()
     if not all(f.startswith(f"{out}/") for f in files):  # generated before a move
         raise RuntimeError(f"{out}: a fabric generated at another path; delete it to "

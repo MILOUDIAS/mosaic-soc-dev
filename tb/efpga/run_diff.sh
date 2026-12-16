@@ -14,7 +14,8 @@
 #      and some output must change. Two negative controls per design must each fail as expected:
 #      no bitstream, and the next design's bitstream against this reference.
 #
-# EFPGA_PRESET=<small | medium> picks the fabric (small). With
+# EFPGA_PRESET=<small | medium | the path of a fabric.csv> picks the fabric
+# (small; efpga_preset in tb/efpga/common.sh). With
 # EFPGA_NETLIST=<the --out of efpga_gen.py --stitch>, the fabric is the
 # hardened one, in Verilator only (efpga_fabric in tb/efpga/common.sh), which
 # needs the preset it was stitched from. DIFF_SEEDS (1 2 3, or 1 on a netlist)
@@ -30,13 +31,15 @@ REPO=$(cd "$HERE/../.." && pwd)
 [ $# -gt 0 ] || set -- "$HERE"/{shell_regs,task_count,long_chain,pad_dir,alu_regs,task_fsm,irq_job}.v
 DESIGNS=()
 for design; do DESIGNS+=("$(realpath -e "$design")"); done  # before the cd below
+[[ "${EFPGA_PRESET:-}" != *.csv ]] || EFPGA_PRESET=$(realpath -e "$EFPGA_PRESET")
 
 cd "$REPO"
 source "$REPO/tb/tools.sh"
 mosaic_need_verilator
 source "$REPO/tb/efpga/common.sh"
-PRESET="${EFPGA_PRESET:-small}"
-[ -f "configs/efpga/$PRESET.csv" ] || { echo "TB FAIL reason=no_preset_$PRESET"; exit 1; }
+efpga_preset
+[ -z "${EFPGA_NETLIST:-}" ] || [[ "$CSV" == configs/efpga/* ]] \
+  || { echo "TB FAIL reason=a_custom_fabric_has_no_netlist"; exit 1; }
 DIFF="$REPO/build/efpga_diff"
 OBJ="$DIFF/obj"
 NAMES=()
@@ -53,7 +56,7 @@ if [ -n "${EFPGA_NETLIST:-}" ]; then
   efpga_generate_for_macro "$PRESET" > "$OBJ/fabric.log" 2>&1
 else
   OUT="$DIFF/fabric_$PRESET"
-  efpga_gen --preset "configs/efpga/$PRESET.csv" --out "$OUT" > "$OBJ/fabric.log" 2>&1 && efpga_defs
+  efpga_gen --preset "$CSV" --out "$OUT" > "$OBJ/fabric.log" 2>&1 && efpga_defs
 fi || { tail -n 15 "$OBJ/fabric.log"; echo "TB FAIL reason=fabric, see $OBJ/fabric.log"; exit 1; }
 # A run's time limit, past which run_case takes it for a fabric that
 # oscillates in zero time: long_chain on medium needs 150 s in Verilator, each
@@ -67,7 +70,7 @@ gen=(--fabric "$OUT" --out "$DIFF/designs")
 for design in "${DESIGNS[@]}"; do gen+=(--shell "$design"); done
 efpga_gen "${gen[@]}" > "$OBJ/compile.log" 2>&1 \
   || { sed -n '/^ERROR: /,$p' "$OBJ/compile.log" | head -n 20; echo "TB FAIL reason=compilation, see $OBJ/compile.log"; exit 1; }
-sed -n 's/^efpga_gen: \(.* logic cells\)$/  \1/p' "$OBJ/compile.log"
+sed -n 's/^efpga_gen: \(.* logic cells.*\)$/  \1/p' "$OBJ/compile.log"
 PADS=$(python3 -c 'import json, sys; print(2 * json.load(open(sys.argv[1]))["geometry"]["rows"])' "$OUT/manifest.json")
 python3 "$HERE/diff_designs.py" "$PADS" "$DIFF/designs/bitstream" "$OBJ/diff_designs.vh" "${NAMES[@]}"
 SRC="$FABRIC ${DESIGNS[*]} $HERE/tb_efpga_diff.sv"
@@ -75,13 +78,13 @@ SRC="$FABRIC ${DESIGNS[*]} $HERE/tb_efpga_diff.sv"
 echo "### [3/4] building the bench ($DEFS) ..."
 # shellcheck disable=SC2086
 if [ "$SIMS" != verilator ]; then
-  iverilog -g2012 -s tb_efpga_diff $DEFS -I "$OUT" -I "$HERE" -I "$OBJ" -l "$HERE/fabulous_luts.v" \
+  iverilog -g2012 -s tb_efpga_diff $DEFS -I "$OUT" -I "$HERE" -I "$OBJ" -l "$HERE/fabulous_luts.v" -l "$REPO/hw/efpga/efpga_muladd.v" \
     -o "$OBJ/tb.vvp" $SRC
 fi
 # shellcheck disable=SC2086
 verilator --binary -j "${VJOBS:-0}" --timing --timescale 1ns/1ps \
   --top-module tb_efpga_diff --Mdir "$OBJ/verilator" -o Vtb_efpga_diff $DEFS \
-  -I"$OUT" -I"$HERE" -I"$OBJ" -v "$HERE/fabulous_luts.v" \
+  -I"$OUT" -I"$HERE" -I"$OBJ" -v "$HERE/fabulous_luts.v" -v "$REPO/hw/efpga/efpga_muladd.v" \
   -Wno-fatal -Wno-UNOPTFLAT -Wno-TIMESCALEMOD -MAKEFLAGS OPT_FAST=-O0 -CFLAGS -Wno-cpp $SRC \
   > "$OBJ/verilator.log" 2>&1 || { tail -n 20 "$OBJ/verilator.log"; echo "TB FAIL reason=build"; exit 1; }
 
