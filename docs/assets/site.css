@@ -1,0 +1,125 @@
+/* Copyright 2026 MOSAIC-SoC contributors
+ * SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
+ *
+ * A plain look for the documentation site: neutral surfaces, one accent. */
+
+:root {
+  --md-text-font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --md-code-font: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+
+[data-md-color-scheme="default"] {
+  --line: #e4e4e1;
+  --md-default-bg-color: #ffffff;
+  --md-default-fg-color: #1c1c1a;
+  --md-default-fg-color--light: #5f5f5a;
+  --md-typeset-color: #1c1c1a;
+  --md-typeset-a-color: #0b6b58;
+  --md-accent-fg-color: #084c3f;
+  --md-primary-fg-color: #ffffff;
+  --md-primary-bg-color: #1c1c1a;
+  --md-primary-bg-color--light: #5f5f5a;
+  --md-code-bg-color: #f6f6f4;
+  --md-code-fg-color: #1c1c1a;
+}
+
+[data-md-color-scheme="slate"] {
+  --line: #30302e;
+  --md-default-bg-color: #161615;
+  --md-default-fg-color: #e8e8e4;
+  --md-default-fg-color--light: #a3a39c;
+  --md-typeset-color: #e8e8e4;
+  --md-typeset-a-color: #6cc9b1;
+  --md-accent-fg-color: #9be0ce;
+  --md-primary-fg-color: #161615;
+  --md-primary-bg-color: #e8e8e4;
+  --md-primary-bg-color--light: #a3a39c;
+  --md-code-bg-color: #20201e;
+  --md-code-fg-color: #e8e8e4;
+}
+
+.md-header,
+.md-header--shadow {
+  border-bottom: 1px solid var(--line);
+  box-shadow: none;
+}
+
+.md-header__button.md-logo {
+  display: none;
+}
+
+.md-search__form,
+.md-search__form:hover {
+  background-color: var(--md-code-bg-color);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.md-search__input,
+.md-search__input::placeholder,
+.md-search__input + .md-search__icon {
+  color: var(--md-default-fg-color--light);
+}
+
+.md-typeset {
+  font-size: 0.8rem;
+  line-height: 1.65;
+}
+
+.md-typeset h1 {
+  color: var(--md-default-fg-color);
+  font-size: 1.7rem;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+
+.md-typeset h2 {
+  font-size: 1.2rem;
+  font-weight: 650;
+  margin-top: 2.4em;
+}
+
+.md-typeset h3 {
+  font-size: 0.95rem;
+  font-weight: 650;
+}
+
+.md-typeset pre > code,
+.md-typeset table:not([class]) {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.md-typeset table:not([class]) {
+  font-size: 0.72rem;
+}
+
+.md-typeset table:not([class]) th {
+  background-color: var(--md-code-bg-color);
+}
+
+.md-typeset table:not([class]) td {
+  border-top-color: var(--line);
+}
+
+.md-nav--primary .md-nav__item--section > .md-nav__link {
+  color: var(--md-default-fg-color);
+  font-weight: 650;
+}
+
+.md-footer,
+.md-footer-meta {
+  background-color: var(--md-default-bg-color);
+  border-top: 1px solid var(--line);
+  color: var(--md-default-fg-color--light);
+}
+
+.md-footer-meta {
+  border-top: 0;
+}
+
+.md-footer__link,
+html .md-footer-meta.md-typeset a,
+.md-copyright {
+  color: var(--md-default-fg-color--light);
+}
