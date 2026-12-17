@@ -1,0 +1,50 @@
+{#- Copyright 2026 MOSAIC-SoC contributors
+    SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
+    The home page: the chips that docs/hooks.py draws, above docs/index.md. -#}
+{% extends "main.html" %}
+{% block hero %}
+<section class="hero">
+  <div class="hero-in">
+    <div class="say">
+      <h1>Compose a <span>RISC-V</span> chip from one YAML file</h1>
+      <p>Mix cores of different sizes, choose the memory, bus and peripherals, and
+        MOSAIC-SoC generates the RTL, boot images, testbench and physical design
+        inputs.</p>
+      <p class="go"><a class="main" href="getting-started/">Simulate your first SoC</a>
+        <a href="configuration/">Read the configuration reference</a></p>
+    </div>
+    <div class="chips">
+      {% for c in chips %}
+      <input type="radio" name="chip" id="chip{{ loop.index }}"{% if loop.first %} checked{% endif %}>
+      <label for="chip{{ loop.index }}">{{ c.name }}</label>
+      {% endfor %}
+      {% for c in chips %}
+      <figure class="chip">
+        <div class="pair">{{ c.svg }}<pre tabindex="0" aria-label="{{ c.path }}"><code>{{ c.yaml }}</code></pre></div>
+        <figcaption>Drawn from <code>{{ c.path }}</code>. Point at a block to find the
+          lines that create it. Not to scale.</figcaption>
+      </figure>
+      {% endfor %}
+    </div>
+  </div>
+</section>
+{% endblock %}
+{% block scripts %}
+{{ super() }}
+<script>
+for (const chip of document.querySelectorAll(".chip")) {
+  const parts = chip.querySelectorAll("[data-k]"), pre = chip.querySelector("pre");
+  const mark = key => {
+    chip.classList.toggle("on", !!key);
+    for (const p of parts) p.classList.toggle("hit", !!key && p.dataset.k === key);
+  };
+  chip.addEventListener("pointerover", e => {
+    const part = e.target.closest("[data-k]"), key = part?.dataset.k;
+    mark([...parts].some(p => p.matches("g") && p.dataset.k === key) ? key : "");
+    const line = part?.matches("g") && pre.querySelector(`[data-k="${key}"]`);
+    if (line) pre.scrollTop = line.offsetTop - 24;
+  });
+  chip.addEventListener("pointerleave", () => mark(""));
+}
+</script>
+{% endblock %}

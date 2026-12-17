@@ -61,6 +61,21 @@ scripts/run_sweep.sh --only <regex>      # the affected steps; --list shows them
 
 [docs/verification.md](docs/verification.md) describes every testbench.
 
+## Documentation
+
+The [documentation site](https://mosaiclab-org.github.io/mosaic-soc/) is built
+from `docs/` and `tutorial/`. Preview it, and check its links, with:
+
+```bash
+python3 -m venv build/docs-venv
+build/docs-venv/bin/pip install -r docs/requirements.txt
+build/docs-venv/bin/mkdocs serve
+build/docs-venv/bin/mkdocs build --strict
+```
+
+A new page also needs an entry under `nav` in `mkdocs.yml`. Keep `README.md`
+short: details belong in `docs/`.
+
 ## Generated RTL is never committed
 
 Files rendered from `*.sv.tpl` templates are build products. Commit the template

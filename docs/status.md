@@ -291,3 +291,21 @@ Tooling:
 - Model-driven use of the plugin has been checked by handshake and by the test
   suite, not by a live model session in every host
   ([agent-harness.md](agent-harness.md#host-plugins)).
+
+## What is not included
+
+MOSAIC-SoC keeps X-HEEP's hardware platform, its boot ROM and its device
+library. It replaces X-HEEP's software build with linker scripts and memory-map
+headers generated for each boot image and with its own firmware
+(`sw/firmware/`, `tb/mosaic_soc/`), and it drops the FPGA and board layers.
+
+It has no FPGA target and no board flow, none of X-HEEP's example applications,
+no CMake build, no peripheral SDK, no RTOS port, no SystemC testbench, no
+OpenOCD configuration for the generated SoC and no flash programmer. The device
+library under `sw/device/lib/` is X-HEEP's, plus one driver written here
+(`drivers/idma/`); it is carried for its register and helper headers, and no
+flow builds any of its drivers.
+
+[UPSTREAM.md](../UPSTREAM.md), section 4, lists the upstream parts that were left
+out. Among them are X-HEEP's application regression, which is how these
+peripherals are tested upstream, and its continuous integration.

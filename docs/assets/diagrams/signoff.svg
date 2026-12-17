@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 322" role="img" aria-label="A layout passes the signoff checks, then waivers matched by violator name, then the PPA gate, which accepts or rejects the run." font-family="Archivo, system-ui, sans-serif">
+  <!-- Copyright 2026 MOSAIC-SoC contributors. SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1 -->
+  <defs>
+    <marker id="signoff-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="var(--md-default-fg-color, #171a24)"/></marker>
+    <pattern id="signoff-tiles" width="98" height="12" patternUnits="userSpaceOnUse" patternContentUnits="userSpaceOnUse"><rect x="0" width="12.5" height="10.5" fill="#fff" fill-opacity="0.34"/><rect x="14" width="12.5" height="10.5" fill="#fff" fill-opacity="0.14"/><rect x="28" width="12.5" height="10.5" fill="#fff" fill-opacity="0.26"/><rect x="42" width="12.5" height="10.5" fill="#fff" fill-opacity="0.08"/><rect x="56" width="12.5" height="10.5" fill="#fff" fill-opacity="0.3"/><rect x="70" width="12.5" height="10.5" fill="#fff" fill-opacity="0.18"/><rect x="84" width="12.5" height="10.5" fill="#fff" fill-opacity="0.4"/></pattern>
+  </defs>
+  <rect width="720" height="322" fill="var(--md-default-bg-color, #fff)"/>
+  <rect x="10" y="128" width="124" height="74" fill="#2f4de0"/>
+  <rect x="10" y="128" width="124" height="12" fill="url(#signoff-tiles)"/>
+  <text x="72" y="168" font-size="14" font-weight="700" text-anchor="middle" fill="#fff">Layout</text>
+  <text x="72" y="185" font-size="12" font-weight="500" text-anchor="middle" fill="#fff">and its netlist</text>
+  <rect x="194" y="10" width="168" height="45" fill="#cf3f1d"/>
+  <rect x="194" y="10" width="168" height="12" fill="url(#signoff-tiles)"/>
+  <text x="278" y="43.5" font-size="14" font-weight="700" text-anchor="middle" fill="#fff">Magic DRC</text>
+  <path d="M134 165H164V32H192" fill="none" stroke="var(--md-default-fg-color, #171a24)" stroke-width="1.8" marker-end="url(#signoff-arrow)"/>
+  <path d="M362 32H388V165" fill="none" stroke="var(--md-default-fg-color, #171a24)" stroke-width="1.8"/>
+  <rect x="194" y="61" width="168" height="45" fill="#cf3f1d"/>
+  <rect x="194" y="61" width="168" height="12" fill="url(#signoff-tiles)"/>
+  <text x="278" y="94.5" font-size="14" font-weight="700" text-anchor="middle" fill="#fff">KLayout DRC</text>
+  <path d="M134 165H164V83H192" fill="none" stroke="var(--md-default-fg-color, #171a24)" stroke-width="1.8" marker-end="url(#signoff-arrow)"/>
+  <path d="M362 83H388V165" fill="none" stroke="var(--md-default-fg-color, #171a24)" stroke-width="1.8"/>
+  <rect x="194" y="112" width="168" height="45" fill="#0f7f6c"/>
+  <rect x="194" y="112" width="168" height="12" fill="url(#signoff-tiles)"/>
+  <text x="278" y="145.5" font-size="14" font-weight="700" text-anchor="middle" fill="#fff">LVS</text>
+  <path d="M134 165H164V134H192" fill="none" stroke="var(--md-default-fg-color, #171a24)" stroke-width="1.8" marker-end="url(#signoff-arrow)"/>
+  <path d="M362 134H388V165" fill="none" stroke="var(--md-default-fg-color, #171a24)" stroke-width="1.8"/>
+  <rect x="194" y="163" width="168" height="45" fill="#0f7f6c"/>
+  <rect x="194" y="163" width="168" height="12" fill="url(#signoff-tiles)"/>
+  <text x="278" y="196.5" font-size="14" font-weight="700" text-anchor="middle" fill="#fff">XOR of two layouts</text>
+  <path d="M134 165H164V185H192" fill="none" stroke="var(--md-default-fg-color, #171a24)" stroke-width="1.8" marker-end="url(#signoff-arrow)"/>
+  <path d="M362 185H388V165" fill="none" stroke="var(--md-default-fg-color, #171a24)" stroke-width="1.8"/>
+  <rect x="194" y="214" width="168" height="45" fill="#8a2c6b"/>
+  <rect x="194" y="214" width="168" height="12" fill="url(#signoff-tiles)"/>
+  <text x="278" y="247.5" font-size="14" font-weight="700" text-anchor="middle" fill="#fff">Antenna</text>
+  <path d="M134 165H164V236H192" fill="none" stroke="var(--md-default-fg-color, #171a24)" stroke-width="1.8" marker-end="url(#signoff-arrow)"/>
+  <path d="M362 236H388V165" fill="none" stroke="var(--md-default-fg-color, #171a24)" stroke-width="1.8"/>
+  <rect x="194" y="265" width="168" height="45" fill="#8a2c6b"/>
+  <rect x="194" y="265" width="168" height="12" fill="url(#signoff-tiles)"/>
+  <text x="278" y="298.5" font-size="14" font-weight="700" text-anchor="middle" fill="#fff">Timing, nine corners</text>
+  <path d="M134 165H164V287H192" fill="none" stroke="var(--md-default-fg-color, #171a24)" stroke-width="1.8" marker-end="url(#signoff-arrow)"/>
+  <path d="M362 287H388V165" fill="none" stroke="var(--md-default-fg-color, #171a24)" stroke-width="1.8"/>
+  <path d="M388 165H412" fill="none" stroke="var(--md-default-fg-color, #171a24)" stroke-width="1.8" marker-end="url(#signoff-arrow)"/>
+  <rect x="414" y="122" width="128" height="86" fill="#f6b93b"/>
+  <rect x="414" y="122" width="128" height="12" fill="url(#signoff-tiles)"/>
+  <text x="478" y="160" font-size="14" font-weight="700" text-anchor="middle" fill="#171a24">Waivers</text>
+  <text x="478" y="177" font-size="12" font-weight="500" text-anchor="middle" fill="#171a24">exact violators,</text>
+  <text x="478" y="192" font-size="12" font-weight="500" text-anchor="middle" fill="#171a24">until a date</text>
+  <path d="M542 165H578" fill="none" stroke="var(--md-default-fg-color, #171a24)" stroke-width="1.8" marker-end="url(#signoff-arrow)"/>
+  <rect x="580" y="122" width="130" height="86" fill="#171a24" stroke="var(--md-default-fg-color, #171a24)" stroke-opacity=".35"/>
+  <rect x="580" y="122" width="130" height="12" fill="url(#signoff-tiles)"/>
+  <text x="645" y="160" font-size="14" font-weight="700" text-anchor="middle" fill="#fff">PPA gate</text>
+  <text x="645" y="177" font-size="12" font-weight="500" text-anchor="middle" fill="#fff">a missing metric</text>
+  <text x="645" y="192" font-size="12" font-weight="500" text-anchor="middle" fill="#fff">fails</text>
+  <path d="M645 120V74" fill="none" stroke="var(--md-default-fg-color, #171a24)" stroke-width="1.8" marker-end="url(#signoff-arrow)"/>
+  <rect x="580" y="10" width="130" height="62" fill="#0f7f6c"/>
+  <rect x="580" y="10" width="130" height="12" fill="url(#signoff-tiles)"/>
+  <text x="645" y="44" font-size="14" font-weight="700" text-anchor="middle" fill="#fff">Accepted</text>
+  <text x="645" y="61" font-size="12" font-weight="500" text-anchor="middle" fill="#fff">may be compared</text>
+  <path d="M645 208V250" fill="none" stroke="var(--md-default-fg-color, #171a24)" stroke-width="1.8" marker-end="url(#signoff-arrow)"/>
+  <rect x="580" y="252" width="130" height="62" fill="#cf3f1d"/>
+  <rect x="580" y="252" width="130" height="12" fill="url(#signoff-tiles)"/>
+  <text x="645" y="294" font-size="14" font-weight="700" text-anchor="middle" fill="#fff">Rejected</text>
+</svg>

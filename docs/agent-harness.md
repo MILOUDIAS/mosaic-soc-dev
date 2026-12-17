@@ -114,6 +114,8 @@ A *scope* names the furthest kind of action a request may take. The scopes are
 `analysis`, `config`, `documentation`, `drc`, `rtl`, `simulation`, `testbench`,
 `integration` and `physical`.
 
+![The order of the gates from a request to a reported success](assets/diagrams/gates.svg "An action is refused until the one before it has passed. An agent cannot grant the approval that long actions need.")
+
 1. **Ceiling.** Before anything runs, the harness derives a ceiling from the
    words of the request (`harness/agent.py`). "Does this configuration
    validate?" is `analysis`; "build and simulate" is `simulation`. An ambiguous
