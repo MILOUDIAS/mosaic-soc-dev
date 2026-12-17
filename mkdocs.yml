@@ -10,6 +10,7 @@ repo_url: https://github.com/mosaiclab-org/mosaic-soc
 repo_name: mosaiclab-org/mosaic-soc
 site_dir: build/site
 exclude_docs: |
+  overrides/
   hooks.py
   requirements.txt
 hooks:
@@ -17,6 +18,9 @@ hooks:
 
 theme:
   name: material
+  custom_dir: docs/overrides
+  logo: assets/logo.svg
+  favicon: assets/logo.svg
   font: false
   features:
     - navigation.sections
@@ -41,6 +45,7 @@ theme:
         name: Switch to light mode
 
 extra_css:
+  - https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&family=JetBrains+Mono:wght@400..700&display=swap
   - assets/site.css
 
 plugins:
