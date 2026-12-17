@@ -22,6 +22,28 @@ process exits 0. The regression sweep requires exit status 0 and the marker; for
 the full-SoC steps other than the seven eFPGA ones its marker also matches the
 line a runner prints on failure, so there the exit status decides.
 
+## What is covered today
+
+A feature counts as tested only when a bench exercises it in simulation and
+checks the result. Validating a configuration or rendering a template is not
+that test.
+
+| Feature | Test | What it shows |
+|---|---|---|
+| Ten of the fourteen cores, in the complete SoC | the `wake_*` and `titan_smp_*` steps of the regression sweep | Liveness. Every hart runs a few instructions from SRAM and must store its word before the bench prints `EXIT SUCCESS`. These programs are plain RV32I: they use neither the M or C extensions nor RV64, and take no trap. |
+| QERV | `mosaic_sci_wakeloop`, `mosaic_sci_cocotb` | Dormancy, wake and execution in the generated CPU subsystem, not in the complete SoC. |
+| Bus fabrics `obi`, `log`, `floonoc` | `wake_obi`, `wake_log`, `wake_floonoc`, `titan_smp_*` | Hart access to SRAM, the TDU and the SoC controller. The flash window and a user peripheral are reached on `obi` only. |
+| TDU | `tdu_soc_cocotb`, the wake and `titan_smp_*` steps, `firmware_7hart` | Wake, and a task queue of up to three entries. A full queue of eight, the TDU interrupt, and parking a hart then waking it again are not tested. |
+| Boot by executing in place from SPI flash | `firmware_7hart`, `generic_boot_blocka` | The boot ROM hands off to the flash and the orchestrator runs there, against a behavioural flash model. |
+| UART | `uart_bringup_blocka` | On Block A only: polled transmit, and receive through the internal loopback. The receive pin and the interrupts are not tested. |
+| iDMA | `idma_cocotb` | Copies as a block against a testbench memory. No program drives it in the complete SoC. |
+| eFPGA fabric, alone | `efpga_fabric` | A fabric of 64 LUT4 is configured with the real bitstream of an 8-bit counter and matches the counter's RTL for 600 cycles, in Icarus and in Verilator; in each simulator six faulty configurations must each fail for the reason expected of it. See [efpga.md](efpga.md). |
+| eFPGA fabric as a bus peripheral and a worker | `efpga_wrapper`, `efpga_powerup`, `efpga_diff`, `efpga_equiv`, `efpga_soc`, `efpga_design`, `efpga_log`, `efpga_floonoc`, `efpga_serv`, `efpga_medium`, `efpga_task`, `efpga_irq`, `efpga_blocka`, `efpga_synth` | Loading, unloading, isolation, the bus timeout, tasks from the TDU and the design's interrupt, in the wrapper alone and in the complete SoC. Any user design can be checked against its own RTL, and proved equal to it. What each step shows is in [status.md](status.md#what-is-proven-and-how). |
+
+What has no test yet is listed under
+[Known defects and gaps](status.md#known-defects-and-gaps), and the tests to
+write are in [roadmap.md](roadmap.md).
+
 ## Testbench tiers under `tb/`
 
 | Directory | What is tested | Simulator | Entry point |

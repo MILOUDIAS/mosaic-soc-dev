@@ -1,0 +1,84 @@
+# Copyright 2026 MOSAIC-SoC contributors
+# SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
+#
+# The documentation site: docs/ and tutorial/. Preview it with
+#   pip install -r docs/requirements.txt && mkdocs serve
+site_name: MOSAIC-SoC
+site_description: One YAML file to a heterogeneous multi-core RISC-V SoC
+site_url: https://mosaiclab-org.github.io/mosaic-soc/
+repo_url: https://github.com/mosaiclab-org/mosaic-soc
+repo_name: mosaiclab-org/mosaic-soc
+site_dir: build/site
+exclude_docs: |
+  hooks.py
+  requirements.txt
+hooks:
+  - docs/hooks.py
+
+theme:
+  name: material
+  font: false
+  features:
+    - navigation.tabs
+    - navigation.top
+    - navigation.footer
+    - search.highlight
+    - content.code.copy
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: indigo
+      toggle:
+        icon: material/weather-night
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: indigo
+      toggle:
+        icon: material/weather-sunny
+        name: Switch to light mode
+
+plugins:
+  - search
+
+markdown_extensions:
+  - tables
+  - admonition
+  - pymdownx.superfences
+  - pymdownx.highlight
+  # GitHub's heading anchors, so one link works in both places.
+  - toc:
+      permalink: true
+      slugify: !!python/object/apply:pymdownx.slugs.slugify
+        kwds:
+          case: lower
+
+validation:
+  links:
+    anchors: warn
+    unrecognized_links: warn
+
+nav:
+  - Home: index.md
+  - Getting started: getting-started.md
+  - Tutorial:
+      - Overview: tutorial/README.md
+      - 1. Use the generator: tutorial/01-generator.md
+      - 2. Use the harness: tutorial/02-harness.md
+      - 3. Use an API agent: tutorial/03-opencode-go.md
+      - Troubleshooting: tutorial/troubleshooting.md
+  - Design:
+      - Architecture: architecture.md
+      - Configuration: configuration.md
+      - Cores: cores.md
+      - eFPGA: efpga.md
+  - Flows and tools:
+      - Verification: verification.md
+      - Physical flow: physical-flow.md
+      - Tool and agent harness: agent-harness.md
+      - Pinned toolchain: reproducing.md
+  - Project:
+      - Status: status.md
+      - Roadmap: roadmap.md
+      - "Design note: minimum area": design-notes/area_study_gf180_min_soc.md
+      - "Design note: external memory boot": design-notes/external_memory_boot_design.md
