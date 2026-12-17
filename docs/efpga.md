@@ -196,6 +196,8 @@ PDK, into `~/.ciel`: generate fabrics through the generator.
 
 ## In a generated SoC
 
+![The loader, bus port and worker slot of the wrapper between the SoC and the fabric](assets/diagrams/efpga.svg "While the fabric is cut off, the wrapper still answers the bus, and drives no pad and no interrupt.")
+
 ```yaml
 soc:
   efpga:

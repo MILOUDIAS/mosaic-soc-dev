@@ -6,6 +6,9 @@ tutorial/ is published beside docs/ without moving either. The Markdown files ke
 GitHub. Here each link is resolved to the repository file it names, then
 pointed at that file's page on the site, or at GitHub when it has none.
 
+A diagram under assets/diagrams/ is an image on GitHub. Here it goes into the
+page itself, so it takes the page's fonts and its light or dark colours.
+
 The chips on the home page are drawn from shipped configurations at build
 time, so they follow the files.
 """
@@ -59,6 +62,23 @@ def on_page_markdown(markdown, page, config, files):
         return f"{match[1]}{url}{anchor}{match[4]}"
 
     return LINK.sub(rewrite, markdown)
+
+
+DIAGRAM = re.compile(
+    r'<p><img [^>]*src="[^"]*assets/diagrams/([\w-]+)\.svg"[^>]*?'
+    r'title="([^"]*)"[^>]*></p>'
+)
+
+
+def on_page_content(html, page, config, files):
+    def inline(match):
+        svg = (ROOT / "docs/assets/diagrams" / f"{match[1]}.svg").read_text()
+        return (
+            f'<figure class="diagram"><div tabindex="0">{svg}</div>'
+            f"<figcaption>{match[2]}</figcaption></figure>"
+        )
+
+    return DIAGRAM.sub(inline, html)
 
 
 # The home page's chips: (configuration, name on the switch).

@@ -435,6 +435,34 @@
   text-underline-offset: 4px;
 }
 
+/* Diagrams */
+
+.md-typeset .diagram {
+  display: block;
+  margin: 1.8em 0;
+  max-width: none;
+  text-align: start;
+  width: 100%;
+}
+
+.diagram > div {
+  overflow-x: auto;
+}
+
+.diagram svg {
+  display: block;
+  height: auto;
+  min-width: 620px;
+  width: 100%;
+}
+
+.md-typeset .diagram figcaption {
+  color: var(--md-default-fg-color--light);
+  font-style: normal;
+  margin: 0.8em 0 0;
+  max-width: none;
+}
+
 /* Small screens */
 
 @media (max-width: 860px) {

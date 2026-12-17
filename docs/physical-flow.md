@@ -120,6 +120,8 @@ repository does not provide; see `flow/librelane/README.md`.
 
 ## The gates
 
+![A layout goes through the checks, the waivers and the PPA gate](assets/diagrams/signoff.svg "A run is accepted only after every check, and a waiver covers only the violators it names.")
+
 ### Hard checks
 
 These metrics must be zero: Magic DRC errors, KLayout DRC errors, illegal
