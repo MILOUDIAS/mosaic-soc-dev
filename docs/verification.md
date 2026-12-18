@@ -22,6 +22,28 @@ process exits 0. The regression sweep requires exit status 0 and the marker; for
 the full-SoC steps other than the seven eFPGA ones its marker also matches the
 line a runner prints on failure, so there the exit status decides.
 
+## What is covered today
+
+A feature counts as tested only when a bench exercises it in simulation and
+checks the result. Validating a configuration or rendering a template is not
+that test.
+
+| Feature | Test | What it shows |
+|---|---|---|
+| Ten of the fourteen cores, in the complete SoC | the `wake_*` and `titan_smp_*` steps of the regression sweep | Liveness. Every hart runs a few instructions from SRAM and must store its word before the bench prints `EXIT SUCCESS`. These programs are plain RV32I: they use neither the M or C extensions nor RV64, and take no trap. |
+| QERV | `mosaic_sci_wakeloop`, `mosaic_sci_cocotb` | Dormancy, wake and execution in the generated CPU subsystem, not in the complete SoC. |
+| Bus fabrics `obi`, `log`, `floonoc` | `wake_obi`, `wake_log`, `wake_floonoc`, `titan_smp_*` | Hart access to SRAM, the TDU and the SoC controller. The flash window and a user peripheral are reached on `obi` only. |
+| TDU | `tdu_soc_cocotb`, the wake and `titan_smp_*` steps, `firmware_7hart` | Wake, and a task queue of up to three entries. A full queue of eight, the TDU interrupt, and parking a hart then waking it again are not tested. |
+| Boot by executing in place from SPI flash | `firmware_7hart`, `generic_boot_blocka` | The boot ROM hands off to the flash and the orchestrator runs there, against a behavioural flash model. |
+| UART | `uart_bringup_blocka` | On Block A only: polled transmit, and receive through the internal loopback. The receive pin and the interrupts are not tested. |
+| iDMA | `idma_cocotb` | Copies as a block against a testbench memory. No program drives it in the complete SoC. |
+| eFPGA fabric, alone | `efpga_fabric` | A fabric of 64 LUT4 is configured with the real bitstream of an 8-bit counter and matches the counter's RTL for 600 cycles, in Icarus and in Verilator; in each simulator six faulty configurations must each fail for the reason expected of it. See [efpga.md](efpga.md). |
+| eFPGA fabric as a bus peripheral and a worker | `efpga_wrapper`, `efpga_powerup`, `efpga_diff`, `efpga_equiv`, `efpga_soc`, `efpga_design`, `efpga_log`, `efpga_floonoc`, `efpga_serv`, `efpga_medium`, `efpga_task`, `efpga_irq`, `efpga_blocka`, `efpga_synth`, `efpga_custom` | Loading, unloading, isolation, the bus timeout, tasks from the TDU and the design's interrupt, in the wrapper alone and in the complete SoC. Any user design can be checked against its own RTL, and proved equal to it. What each step shows is in [status.md](status.md#what-is-proven-and-how). |
+
+What has no test yet is listed under
+[Known defects and gaps](status.md#known-defects-and-gaps), and the tests to
+write are in [roadmap.md](roadmap.md).
+
 ## Testbench tiers under `tb/`
 
 | Directory | What is tested | Simulator | Entry point |
@@ -72,9 +94,9 @@ Python suite and gate-level simulation.
 
 `scripts/run_sweep.sh` runs every suite in sequence: the Python suite, the
 `tb-matrix` validation tier, the subsystem benches, the wrapper benches, the
-23 eFPGA steps, the wake demonstration on each fabric and for each wrapped
+27 eFPGA steps, the wake demonstration on each fabric and for each wrapped
 core, the multiprocessor demonstration on each fabric, the firmware run, and
-the Block A checks including gate-level simulation. It has 56 steps. Seven of
+the Block A checks including gate-level simulation. It has 60 steps. Ten of
 them run only when named. `efpga_netlist` hardens the fabric of `small`, times
 it and the bench designs at nine corners and simulates its netlist, about 4
 hours. `efpga_diff_netlist`, after it, checks the example designs against their
@@ -95,7 +117,13 @@ after `efpga_netlist`, gives each pip of that macro its delay at the slow corner
 (`efpga_gen.py --delays`, about 7 minutes). It then runs `task_count` placed and
 routed by them, timed on the macro, in the demonstration SoC, and fails if
 nextpnr's estimate between flip-flops is faster than the STA's
-([efpga.md](efpga.md#delays-for-nextpnr)), about 70 minutes in all. Each
+([efpga.md](efpga.md#delays-for-nextpnr)), about 70 minutes in all.
+`efpga_custom` checks the two designs that use the DSPs and the RegFiles of a
+[custom fabric](efpga.md#a-custom-fabric), and that `small` refuses both by
+naming the cell it lacks. `efpga_custom_nine`, run only when named, checks and
+proves all nine example designs on that fabric, about two hours, and
+`efpga_custom_soc`, also only when named, boots the SoC of
+`configs/mosaic_efpga_custom.yaml` with each of those two designs. Each
 step has a success marker that must
 appear in its log, and the script exits non-zero if any step fails. A step whose
 input is not in this checkout exits 77 and is reported as `SKIP`, never as a
@@ -152,7 +180,7 @@ The machine is the one people work on, so the sweep stays out of their way:
 | Guard | What it does |
 |---|---|
 | Before it starts | it does not start while a sweep, a simulator, a synthesis, nextpnr or a physical flow runs, or with under 8 GiB of memory and swap or 20 GiB of disk free |
-| While it runs | it stops, keeping the steps it ran, when OpenROAD, KLayout, Magic, Netgen or another sweep starts outside its unit, when memory and swap fall under 2 GiB, or after 6 hours (the first full pass, 2026-11-30, took 4 h 53 min, of which `efpga_medium` took 2 h 4 min); the unit's cgroup ends every process it started |
+| While it runs | it stops, keeping the steps it ran, when OpenROAD, KLayout, Magic, Netgen or another sweep starts outside its unit, when memory and swap fall under 2 GiB, or after 8 hours (the first full pass, 2026-11-30, took 4 h 53 min, of which `efpga_medium` took 2 h 4 min; the pass of 2026-12-17, with `efpga_swap` and `efpga_custom`, took 5 h 56 min); the unit's cgroup ends every process it started |
 | Priority | nice 19, idle I/O, `OOMScoreAdjust=1000`: a shortage kills the sweep first |
 | PDKs | `PDK_ROOT` and `PDK` are unset; the opt-in steps never run |
 | Where it writes | `build/nightly/` and the build directories the steps always use |

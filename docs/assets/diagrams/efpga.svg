@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 330" role="img" aria-label="The wrapper puts a loader, a bus port and a worker slot between the SoC and the fabric that holds the user design." font-family="Archivo, system-ui, sans-serif">
+  <!-- Copyright 2026 MOSAIC-SoC contributors. SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1 -->
+  <defs>
+    <marker id="efpga-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="var(--md-default-fg-color, #171a24)"/></marker>
+    <pattern id="efpga-tiles" width="98" height="12" patternUnits="userSpaceOnUse" patternContentUnits="userSpaceOnUse"><rect x="0" width="12.5" height="10.5" fill="#fff" fill-opacity="0.34"/><rect x="14" width="12.5" height="10.5" fill="#fff" fill-opacity="0.14"/><rect x="28" width="12.5" height="10.5" fill="#fff" fill-opacity="0.26"/><rect x="42" width="12.5" height="10.5" fill="#fff" fill-opacity="0.08"/><rect x="56" width="12.5" height="10.5" fill="#fff" fill-opacity="0.3"/><rect x="70" width="12.5" height="10.5" fill="#fff" fill-opacity="0.18"/><rect x="84" width="12.5" height="10.5" fill="#fff" fill-opacity="0.4"/></pattern>
+  </defs>
+  <rect width="720" height="330" fill="var(--md-default-bg-color, #fff)"/>
+  <rect x="196" y="10" width="342" height="310" fill="var(--md-default-fg-color, #171a24)" fill-opacity=".05" stroke="var(--md-default-fg-color, #171a24)" stroke-opacity=".35"/>
+  <text x="208" y="29" font-size="13" font-weight="700" text-anchor="start" fill="var(--md-default-fg-color, #171a24)">mosaic_efpga</text>
+  <rect x="10" y="44" width="110" height="166" fill="#efe9dc" stroke="var(--md-default-fg-color, #171a24)" stroke-opacity=".35"/>
+  <rect x="10" y="44" width="110" height="12" fill="url(#efpga-tiles)"/>
+  <text x="65" y="122" font-size="14" font-weight="700" text-anchor="middle" fill="#171a24">System bus</text>
+  <text x="65" y="139" font-size="12" font-weight="500" text-anchor="middle" fill="#171a24">firmware on</text>
+  <text x="65" y="154" font-size="12" font-weight="500" text-anchor="middle" fill="#171a24">the titan</text>
+  <rect x="10" y="234" width="110" height="70" fill="#8a2c6b"/>
+  <rect x="10" y="234" width="110" height="12" fill="url(#efpga-tiles)"/>
+  <text x="65" y="272" font-size="14" font-weight="700" text-anchor="middle" fill="#fff">TDU</text>
+  <text x="65" y="289" font-size="12" font-weight="500" text-anchor="middle" fill="#fff">gives tasks</text>
+  <rect x="212" y="44" width="128" height="76" fill="#cf3f1d"/>
+  <rect x="212" y="44" width="128" height="12" fill="url(#efpga-tiles)"/>
+  <text x="276" y="85" font-size="14" font-weight="700" text-anchor="middle" fill="#fff">Loader</text>
+  <text x="276" y="102" font-size="12" font-weight="500" text-anchor="middle" fill="#fff">checks each frame</text>
+  <rect x="212" y="134" width="128" height="76" fill="#2f4de0"/>
+  <rect x="212" y="134" width="128" height="12" fill="url(#efpga-tiles)"/>
+  <text x="276" y="175" font-size="14" font-weight="700" text-anchor="middle" fill="#fff">Bus port</text>
+  <text x="276" y="192" font-size="12" font-weight="500" text-anchor="middle" fill="#fff">always answers</text>
+  <rect x="212" y="234" width="128" height="70" fill="#f6b93b"/>
+  <rect x="212" y="234" width="128" height="12" fill="url(#efpga-tiles)"/>
+  <text x="276" y="272" font-size="14" font-weight="700" text-anchor="middle" fill="#171a24">Worker slot</text>
+  <text x="276" y="289" font-size="12" font-weight="500" text-anchor="middle" fill="#171a24">one task at a time</text>
+  <rect x="418" y="44" width="106" height="260" fill="#f08fb1"/>
+  <rect x="418" y="44" width="106" height="12" fill="url(#efpga-tiles)"/>
+  <text x="471" y="161" font-size="14" font-weight="700" text-anchor="middle" fill="#171a24">Fabric</text>
+  <text x="471" y="178" font-size="12" font-weight="500" text-anchor="middle" fill="#171a24">your Verilog</text>
+  <text x="471" y="193" font-size="12" font-weight="500" text-anchor="middle" fill="#171a24">as LUTs and</text>
+  <text x="471" y="208" font-size="12" font-weight="500" text-anchor="middle" fill="#171a24">flip-flops</text>
+  <rect x="596" y="60" width="114" height="76" fill="#8cc8ea"/>
+  <rect x="596" y="60" width="114" height="12" fill="url(#efpga-tiles)"/>
+  <text x="653" y="93" font-size="14" font-weight="700" text-anchor="middle" fill="#171a24">GPIO pads</text>
+  <text x="653" y="110" font-size="12" font-weight="500" text-anchor="middle" fill="#171a24">pad_control</text>
+  <text x="653" y="125" font-size="12" font-weight="500" text-anchor="middle" fill="#171a24">must allow it</text>
+  <rect x="596" y="210" width="114" height="76" fill="#0f7f6c"/>
+  <rect x="596" y="210" width="114" height="12" fill="url(#efpga-tiles)"/>
+  <text x="653" y="251" font-size="14" font-weight="700" text-anchor="middle" fill="#fff">PLIC</text>
+  <text x="653" y="268" font-size="12" font-weight="500" text-anchor="middle" fill="#fff">source 52</text>
+  <path d="M120 82H210" fill="none" stroke="var(--md-default-fg-color, #171a24)" stroke-width="1.8" marker-end="url(#efpga-arrow)"/>
+  <text x="160" y="74" font-size="12" font-weight="500" text-anchor="middle" fill="var(--md-default-fg-color, #171a24)">bitstream</text>
+  <text x="160" y="98" font-size="11" font-weight="500" text-anchor="middle" fill="var(--md-default-fg-color, #171a24)">0x200C_0000</text>
+  <path d="M122 172H210" fill="none" stroke="var(--md-default-fg-color, #171a24)" stroke-width="1.8" marker-start="url(#efpga-arrow)" marker-end="url(#efpga-arrow)"/>
+  <text x="160" y="164" font-size="12" font-weight="500" text-anchor="middle" fill="var(--md-default-fg-color, #171a24)">window</text>
+  <text x="160" y="188" font-size="11" font-weight="500" text-anchor="middle" fill="var(--md-default-fg-color, #171a24)">0x5000_0000</text>
+  <path d="M122 269H210" fill="none" stroke="var(--md-default-fg-color, #171a24)" stroke-width="1.8" marker-start="url(#efpga-arrow)" marker-end="url(#efpga-arrow)"/>
+  <text x="160" y="261" font-size="12" font-weight="500" text-anchor="middle" fill="var(--md-default-fg-color, #171a24)">task</text>
+  <path d="M340 82H416" fill="none" stroke="var(--md-default-fg-color, #171a24)" stroke-width="1.8" marker-end="url(#efpga-arrow)"/>
+  <text x="379" y="74" font-size="12" font-weight="500" text-anchor="middle" fill="var(--md-default-fg-color, #171a24)">frames</text>
+  <path d="M342 172H416" fill="none" stroke="var(--md-default-fg-color, #171a24)" stroke-width="1.8" marker-start="url(#efpga-arrow)" marker-end="url(#efpga-arrow)"/>
+  <text x="379" y="164" font-size="12" font-weight="500" text-anchor="middle" fill="var(--md-default-fg-color, #171a24)">accesses</text>
+  <path d="M342 269H416" fill="none" stroke="var(--md-default-fg-color, #171a24)" stroke-width="1.8" marker-start="url(#efpga-arrow)" marker-end="url(#efpga-arrow)"/>
+  <text x="379" y="261" font-size="12" font-weight="500" text-anchor="middle" fill="var(--md-default-fg-color, #171a24)">task_id</text>
+  <path d="M526 98H594" fill="none" stroke="var(--md-default-fg-color, #171a24)" stroke-width="1.8" marker-start="url(#efpga-arrow)" marker-end="url(#efpga-arrow)"/>
+  <text x="567" y="90" font-size="12" font-weight="500" text-anchor="middle" fill="var(--md-default-fg-color, #171a24)">pads</text>
+  <path d="M524 248H594" fill="none" stroke="var(--md-default-fg-color, #171a24)" stroke-width="1.8" marker-end="url(#efpga-arrow)"/>
+  <text x="567" y="240" font-size="12" font-weight="500" text-anchor="middle" fill="var(--md-default-fg-color, #171a24)">irq</text>
+</svg>

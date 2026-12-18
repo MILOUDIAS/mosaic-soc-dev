@@ -705,7 +705,8 @@ def test_a_placed_design_reports_its_logic_cells(monkeypatch, tmp_path, capsys):
 
 def test_a_cell_the_fabric_lacks_is_named_before_nextpnr(monkeypatch, tmp_path):
     netlist = tmp_path / "d.json"
-    netlist.write_text(json.dumps({"modules": {"top_wrapper": {"cells": {
+    # Yosys writes its library's cells, which hold none, before the design.
+    netlist.write_text(json.dumps({"modules": {"FABULOUS_LC": {"cells": {}}, "top_wrapper": {"cells": {
         "m0": {"type": "RegFile_32x4"}, "m1": {"type": "RegFile_32x4"},
         "l0": {"type": "FABULOUS_LC"}}}}}))
     monkeypatch.setattr(efpga_gen, "_run", lambda *a, **k: pytest.fail("nextpnr ran"))

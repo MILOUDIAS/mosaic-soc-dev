@@ -76,7 +76,9 @@ STEPS=(
   "efpga_serv|^### RESULT: EXIT SUCCESS.* with shell_regs.v in its eFPGA, checked by shell_regs_test.c, warm reboots: 0 |MOSAIC_CFG=configs/mosaic_efpga_serv.yaml EFPGA_DESIGN=tb/efpga/shell_regs.v EFPGA_TEST=tb/efpga/shell_regs_test.c tb/mosaic_soc/run_fw.sh"
   "efpga_swap|^### RESULT: EXIT SUCCESS.* with shell_regs.v in its eFPGA and alu_regs.v in flash, checked by swap_test.c, warm reboots: 1 |MOSAIC_CFG=configs/mosaic_efpga_demo.yaml EFPGA_DESIGN=tb/efpga/shell_regs.v EFPGA_MORE=tb/efpga/alu_regs.v EFPGA_TEST=tb/efpga/swap_test.c WARM_REBOOTS=1 tb/mosaic_soc/run_fw.sh"
   "efpga_medium|^### RESULT: EXIT SUCCESS.* with shell_regs16.v in its eFPGA, checked by shell_regs16_test.c, warm reboots: 0 |MOSAIC_CFG=configs/mosaic_efpga_medium.yaml EFPGA_DESIGN=tb/efpga/shell_regs16.v EFPGA_TEST=tb/efpga/shell_regs16_test.c tb/mosaic_soc/run_fw.sh"
-  "efpga_custom| TB PASS diff=custom_[0-9a-f]{12} designs=shell_regs,task_count,long_chain,pad_dir,alu_regs,task_fsm,irq_job,mac_regs,mem_regs |./mosaic efpga check $EFPGA_NINE --config configs/mosaic_efpga_custom.yaml && grep -q 'mac_regs uses .* 4 of 4 DSPs' \"\$log\" && grep -q 'mem_regs uses .* 4 of 4 RegFiles' \"\$log\" && ! ./mosaic efpga check tb/efpga/mac_regs.v && grep -q 'needs 1 MULADD and the fabric has 0' \"\$log\" && ! ./mosaic efpga check tb/efpga/mem_regs.v && grep -q 'needs 4 RegFile_32x4 and the fabric has 0' \"\$log\""
+  "efpga_custom| TB PASS diff=custom_[0-9a-f]{12} designs=mac_regs,mem_regs |./mosaic efpga check tb/efpga/mac_regs.v tb/efpga/mem_regs.v --config configs/mosaic_efpga_custom.yaml && grep -q 'mac_regs uses .* 4 of 4 DSPs' \"\$log\" && grep -q 'mem_regs uses .* 4 of 4 RegFiles' \"\$log\" && ! ./mosaic efpga check tb/efpga/mac_regs.v && grep -q 'needs 1 MULADD and the fabric has 0' \"\$log\" && ! ./mosaic efpga check tb/efpga/mem_regs.v && grep -q 'needs 4 RegFile_32x4 and the fabric has 0' \"\$log\""
+  "efpga_custom_nine| TB PASS equiv=custom_[0-9a-f]{12} designs=shell_regs,task_count,long_chain,pad_dir,alu_regs,task_fsm,irq_job,mac_regs,mem_regs |./mosaic efpga check $EFPGA_NINE --config configs/mosaic_efpga_custom.yaml && EQUIV_TIMEOUT=3600 ./mosaic efpga prove $EFPGA_NINE --config configs/mosaic_efpga_custom.yaml"
+  "efpga_custom_soc|^### RESULT: EXIT SUCCESS.* with mem_regs.v in its eFPGA, checked by mem_regs_test.c, warm reboots: 0 |MOSAIC_CFG=configs/mosaic_efpga_custom.yaml EFPGA_DESIGN=tb/efpga/mac_regs.v EFPGA_TEST=tb/efpga/mac_regs_test.c tb/mosaic_soc/run_fw.sh && MOSAIC_CFG=configs/mosaic_efpga_custom.yaml EFPGA_DESIGN=tb/efpga/mem_regs.v EFPGA_TEST=tb/efpga/mem_regs_test.c tb/mosaic_soc/run_fw.sh"
   "efpga_task|^### RESULT: EXIT SUCCESS.* with task_count.v in its eFPGA, checked by task_count_test.c, warm reboots: 0 |MOSAIC_CFG=configs/mosaic_efpga_demo.yaml EFPGA_DESIGN=tb/efpga/task_count.v EFPGA_TEST=tb/efpga/task_count_test.c tb/mosaic_soc/run_fw.sh"
   "efpga_irq|^### RESULT: EXIT SUCCESS.* with irq_job.v in its eFPGA, checked by irq_job_test.c, warm reboots: 0 |MOSAIC_CFG=configs/mosaic_efpga_demo.yaml EFPGA_DESIGN=tb/efpga/irq_job.v EFPGA_TEST=tb/efpga/irq_job_test.c tb/mosaic_soc/run_fw.sh"
   "efpga_blocka|^### RESULT: EXIT SUCCESS.*, shell_regs.v loaded in the eFPGA and checked |MOSAIC_CFG=configs/mosaic_block_efpga.yaml EFPGA_DESIGN=tb/efpga/shell_regs.v tb/mosaic_soc/run_generic.sh"
@@ -140,7 +142,13 @@ STEPS=(
 # placed and routed by them, timed on the macro, in the demonstration SoC: its
 # estimate, under nextpnr's 12 MHz target, must not be faster than the STA
 # between flip-flops at ss. About 70 minutes (2026-12-11: 67).
-OPT_IN="efpga_netlist|efpga_netlist_medium|efpga_diff_netlist|efpga_block|efpga_block_soc|efpga_chip|efpga_timed|efpga_delays"
+# efpga_custom_nine checks and proves all nine designs on the custom fabric of
+# configs/mosaic_efpga_custom.yaml, where efpga_custom checks the two that use
+# its DSPs and RegFiles: 29 minutes of checks, then the proofs, of which
+# mac_regs's multiplier takes 44 minutes and the default EQUIV_TIMEOUT is too
+# short (2026-12-11). efpga_custom_soc boots the SoC of that configuration with
+# each of those two in its fabric.
+OPT_IN="efpga_netlist|efpga_netlist_medium|efpga_diff_netlist|efpga_block|efpga_block_soc|efpga_chip|efpga_timed|efpga_delays|efpga_custom_nine|efpga_custom_soc"
 opt_in() { printf '%s' "$1" | grep -qxE "$OPT_IN" && ! printf '%s' "$1" | grep -qxE "${ONLY:-^$}"; }
 
 if [ "$LIST_ONLY" = 1 ]; then

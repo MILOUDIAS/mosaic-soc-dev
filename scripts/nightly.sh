@@ -16,7 +16,7 @@
 #     flow runs, or with under 8 GiB of memory and swap or 20 GiB of disk free;
 #   - it stops, keeping the steps it ran, when a physical flow (OpenROAD,
 #     KLayout, Magic, Netgen) or another sweep starts, when memory and swap
-#     fall under 2 GiB, or after 6 hours;
+#     fall under 2 GiB, or after 8 hours;
 #   - it runs at nice 19 with idle I/O, and first for the OOM killer
 #     (OOMScoreAdjust=1000): a shortage ends the sweep, not your run;
 #   - PDK_ROOT and PDK are unset, so no step reaches a PDK outside the
@@ -34,7 +34,7 @@ cd "$REPO" || exit 1
 NIGHTLY="${NIGHTLY_DIR:-$REPO/build/nightly}"
 UNITS="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
 AT="02:30"
-HOURS=6
+HOURS=8
 KEEP=14
 GIB=$((1024 * 1024))  # kB, as /proc/meminfo and df -k count
 

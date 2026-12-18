@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 424" role="img" aria-label="The titan pushes a task to the TDU, the TDU wakes the worker the task names, the worker pops and runs it, then asks to be parked." font-family="Archivo, system-ui, sans-serif">
+  <!-- Copyright 2026 MOSAIC-SoC contributors. SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1 -->
+  <defs>
+    <marker id="tdu-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="var(--md-default-fg-color, #171a24)"/></marker>
+    <pattern id="tdu-tiles" width="98" height="12" patternUnits="userSpaceOnUse" patternContentUnits="userSpaceOnUse"><rect x="0" width="12.5" height="10.5" fill="#fff" fill-opacity="0.34"/><rect x="14" width="12.5" height="10.5" fill="#fff" fill-opacity="0.14"/><rect x="28" width="12.5" height="10.5" fill="#fff" fill-opacity="0.26"/><rect x="42" width="12.5" height="10.5" fill="#fff" fill-opacity="0.08"/><rect x="56" width="12.5" height="10.5" fill="#fff" fill-opacity="0.3"/><rect x="70" width="12.5" height="10.5" fill="#fff" fill-opacity="0.18"/><rect x="84" width="12.5" height="10.5" fill="#fff" fill-opacity="0.4"/></pattern>
+  </defs>
+  <rect width="720" height="424" fill="var(--md-default-bg-color, #fff)"/>
+  <rect x="20" y="10" width="160" height="62" fill="#2f4de0"/>
+  <rect x="20" y="10" width="160" height="12" fill="url(#tdu-tiles)"/>
+  <text x="100" y="44" font-size="14" font-weight="700" text-anchor="middle" fill="#fff">TITAN</text>
+  <text x="100" y="61" font-size="12" font-weight="500" text-anchor="middle" fill="#fff">chooses the worker</text>
+  <rect x="280" y="10" width="160" height="62" fill="#8a2c6b"/>
+  <rect x="280" y="10" width="160" height="12" fill="url(#tdu-tiles)"/>
+  <text x="360" y="44" font-size="14" font-weight="700" text-anchor="middle" fill="#fff">TDU</text>
+  <text x="360" y="61" font-size="12" font-weight="500" text-anchor="middle" fill="#fff">queue of eight tasks</text>
+  <rect x="540" y="10" width="160" height="62" fill="#f6b93b"/>
+  <rect x="540" y="10" width="160" height="12" fill="url(#tdu-tiles)"/>
+  <text x="620" y="44" font-size="14" font-weight="700" text-anchor="middle" fill="#171a24">Worker hart</text>
+  <text x="620" y="61" font-size="12" font-weight="500" text-anchor="middle" fill="#171a24">atlas or nano</text>
+  <rect x="95" y="72" width="10" height="344" fill="#2f4de0"/>
+  <rect x="355" y="72" width="10" height="344" fill="#8a2c6b"/>
+  <rect x="615" y="72" width="10" height="344" fill="var(--md-default-fg-color, #171a24)" fill-opacity=".22"/><rect x="608" y="170" width="24" height="186" fill="#f6b93b"/>
+  <path d="M107 118H353" fill="none" stroke="var(--md-default-fg-color, #171a24)" stroke-width="1.8" marker-end="url(#tdu-arrow)"/>
+  <text x="230" y="110" font-size="13" font-weight="700" text-anchor="middle" fill="var(--md-default-fg-color, #171a24)">TASK_PUSH</text>
+  <text x="230" y="135" font-size="12" font-weight="500" text-anchor="middle" fill="var(--md-default-fg-color, #171a24)">task id, priority, core_hint</text>
+  <path d="M367 170H606" fill="none" stroke="var(--md-default-fg-color, #171a24)" stroke-width="1.8" marker-end="url(#tdu-arrow)"/>
+  <text x="486.5" y="162" font-size="13" font-weight="700" text-anchor="middle" fill="var(--md-default-fg-color, #171a24)">wake pulse</text>
+  <text x="486.5" y="187" font-size="12" font-weight="500" text-anchor="middle" fill="var(--md-default-fg-color, #171a24)">if asleep and in WAKE_MASK</text>
+  <path d="M606 228H367" fill="none" stroke="var(--md-default-fg-color, #171a24)" stroke-width="1.8" marker-end="url(#tdu-arrow)"/>
+  <text x="486.5" y="220" font-size="13" font-weight="700" text-anchor="middle" fill="var(--md-default-fg-color, #171a24)">TASK_POP</text>
+  <text x="486.5" y="245" font-size="12" font-weight="500" text-anchor="middle" fill="var(--md-default-fg-color, #171a24)">takes one descriptor</text>
+  <text x="640" y="262" font-size="13" font-weight="700" text-anchor="start" fill="var(--md-default-fg-color, #171a24)">runs</text>
+  <text x="640" y="279" font-size="12" font-weight="500" text-anchor="start" fill="var(--md-default-fg-color, #171a24)">the task</text>
+  <path d="M606 318H367" fill="none" stroke="var(--md-default-fg-color, #171a24)" stroke-width="1.8" marker-end="url(#tdu-arrow)"/>
+  <text x="486.5" y="310" font-size="13" font-weight="700" text-anchor="middle" fill="var(--md-default-fg-color, #171a24)">PARK_REQ</text>
+  <text x="486.5" y="335" font-size="12" font-weight="500" text-anchor="middle" fill="var(--md-default-fg-color, #171a24)">the task is finished</text>
+  <path d="M367 372H606" fill="none" stroke="var(--md-default-fg-color, #171a24)" stroke-width="1.8" marker-end="url(#tdu-arrow)"/>
+  <text x="486.5" y="364" font-size="13" font-weight="700" text-anchor="middle" fill="var(--md-default-fg-color, #171a24)">park pulse</text>
+  <text x="486.5" y="389" font-size="12" font-weight="500" text-anchor="middle" fill="var(--md-default-fg-color, #171a24)">next wake restarts at boot_addr</text>
+  <text x="640" y="122" font-size="12" font-weight="500" text-anchor="start" fill="var(--md-default-fg-color, #171a24)">dormant</text>
+  <text x="640" y="400" font-size="12" font-weight="500" text-anchor="start" fill="var(--md-default-fg-color, #171a24)">dormant</text>
+</svg>

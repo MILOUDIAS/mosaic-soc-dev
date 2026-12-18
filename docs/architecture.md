@@ -13,22 +13,7 @@ where each part lives in the repository.
 
 ## The generated SoC
 
-```
-            +---------------------- cpu_subsystem ----------------------+
-            |  hart 0        hart 1            ...          hart N-1    |
-            |  core          core + SCI wrapper             core + SCI  |
-            +----|--|----------|--|---------------------------|--|------+
-                 instr/data OBI master ports, two per hart
-                              |
-        +---------------------v----------------------+   debug master
-        |   bus fabric: obi | log | floonoc          |<-- DMA masters
-        +--|--------|-----------|----------|------|--+
-           |        |           |          |      |
-         RAM     debug     always-on    user    flash
-         banks   module    peripherals  periph. window (XIP)
-                           (soc_ctrl, boot ROM, SPI, DMA,
-                            TDU, CLINT, power manager)
-```
+![Harts, debug and DMA as masters of the bus fabric, with memory and peripherals as its slaves](assets/diagrams/soc.svg "The configuration decides the harts, the fabric, the memory and which optional blocks exist.")
 
 ### Cores and roles
 
@@ -137,6 +122,8 @@ the TITAN uses to start work on the other harts. It is enabled by
 | `0x20` | `CPI_EST[n]` | per-hart cycles-per-instruction estimate, one word per hart |
 | `0x60` | `PARK_REQ` | written by a worker when it finishes a task; the hart is parked again and its next wake restarts it from its boot address |
 
+![The messages between the titan, the TDU and a worker for one task](assets/diagrams/tdu.svg "One task, from push to park. The worker is dormant before the wake and after the park.")
+
 The task queue holds eight descriptors. A descriptor carries a task identifier,
 a priority and a `core_hint` naming the hart that should run it. Software on the
 TITAN chooses the target; the hardware preserves the choice.
@@ -172,21 +159,7 @@ the eFPGA takes a slot of the TDU.
 
 ## The generator pipeline
 
-```
-mosaic.yaml
-    |  1. validation        util/mosaic_gen/core_registry.py
-    v
-resolved configuration      util/mosaic_gen/mosaic_config.py, xheep.py
-    |  2. template rendering  util/mosaic_gen/mcu_gen.py  (Mako, *.sv.tpl)
-    |  3. software layout     util/mosaic_gen/software_gen.py
-    v
-build/mosaic/<name>-<hash>/   generated RTL, linker scripts, boot manifest
-    |  4. FuseSoC             scripts/fusesoc-setup.sh
-    v
-resolved file list
-    |-- 5a. Verilator         tb/mosaic_soc/run*.sh
-    `-- 5b. LibreLane         flow/librelane/experimental/run_signoff.sh
-```
+![From mosaic.yaml through validation, rendering and FuseSoC to Verilator or LibreLane](assets/diagrams/pipeline.svg "Simulation and hardening consume the same bundle, so both see the same RTL.")
 
 1. **Validation.** `validate_soc_config` in `core_registry.py` checks every key,
    every value and the cross-field rules (for example, that a worker's reset

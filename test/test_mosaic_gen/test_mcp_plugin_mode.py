@@ -19,6 +19,7 @@ What these tests pin, most of them over the REAL server process:
 
 import json
 import os
+import shutil
 import stat
 import subprocess
 import sys
@@ -40,6 +41,7 @@ from harness.mcp_server import (
     default_scope_allowlist,
     parse_scope_allowlist,
 )
+from harness.toolchain import check_tools
 
 HOOK = REPO_ROOT / "plugins" / "mosaic" / "hooks" / "deny_bypass.py"
 
@@ -401,6 +403,8 @@ def test_the_plugin_hooks_the_bypass_tools():
 
 
 @pytest.mark.slow
+@pytest.mark.skipif(shutil.which("nix") is None and not check_tools(os.environ)[0]["ok"],
+                    reason="neither the pinned Verilator nor nix, which brings it")
 def test_the_mcp_chain_reaches_a_passing_simulation(tmp_path):
     """plan → generate → check → mosaic-gen → tb-soc-generic, over MCP only.
 

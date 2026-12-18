@@ -23,4 +23,6 @@ jobs:
         with:
           python-version: "3.13"
       - run: make venv
+      # ./mosaic runs the python3 of PATH, and the runner's has no PyYAML.
+      - run: echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
       - run: make test

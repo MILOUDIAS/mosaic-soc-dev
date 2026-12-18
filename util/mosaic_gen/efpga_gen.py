@@ -631,8 +631,8 @@ def _place(design, argv, env, log, fabric_cells=None):
     counted cell the fabric has none of is refused before nextpnr, which
     would not name it."""
     if fabric_cells is not None:
-        cells = next(iter(json.loads(Path(argv[argv.index("--json") + 1]).read_text())
-                          ["modules"].values()))["cells"].values()
+        cells = json.loads(Path(argv[argv.index("--json") + 1]).read_text()
+                           )["modules"]["top_wrapper"]["cells"].values()
         missing = [(sum(c["type"] == bel for c in cells), bel, 0) for bel in COUNTED
                    if bel not in fabric_cells and any(c["type"] == bel for c in cells)]
         if missing:

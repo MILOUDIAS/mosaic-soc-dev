@@ -1,0 +1,499 @@
+/* Copyright 2026 MOSAIC-SoC contributors
+ * SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
+ *
+ * The documentation site: a chip as a mosaic. The tile colours name the kinds
+ * of block on the home page's chips and return as the frieze under the header. */
+
+:root {
+  --md-text-font: Archivo, system-ui, sans-serif;
+  --md-code-font: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
+  --ink: #171a24;
+  --titan: #2f4de0;
+  --atlas: #cf3f1d;
+  --nano: #f6b93b;
+  --memory: #0f7f6c;
+  --tdu: #8a2c6b;
+  --efpga: #f08fb1;
+  --io: #8cc8ea;
+  --bus: #efe9dc;
+  --frieze: repeating-linear-gradient(90deg,
+    var(--titan) 0 60px, var(--ink) 0 62px, var(--atlas) 0 98px, var(--ink) 0 100px,
+    var(--memory) 0 148px, var(--ink) 0 150px, var(--io) 0 174px, var(--ink) 0 176px,
+    var(--efpga) 0 212px, var(--ink) 0 214px, var(--tdu) 0 238px, var(--ink) 0 240px);
+}
+
+[data-md-color-scheme="default"] {
+  --field: #f6b93b;
+  --field-ink: #171a24;
+  --line: #dcdcd8;
+  --md-default-bg-color: #ffffff;
+  --md-default-fg-color: #171a24;
+  --md-default-fg-color--light: #575b68;
+  --md-typeset-color: #171a24;
+  --md-typeset-a-color: #2340c7;
+  --md-accent-fg-color: #b03314;
+  --md-code-bg-color: #f5f4f0;
+  --md-code-fg-color: #171a24;
+}
+
+[data-md-color-scheme="slate"] {
+  --field: #222737;
+  --field-ink: #f4f1e8;
+  --line: #343a4c;
+  --md-default-bg-color: #171a24;
+  --md-default-fg-color: #f4f1e8;
+  --md-default-fg-color--light: #aeb3c2;
+  --md-typeset-color: #e9e7e0;
+  --md-typeset-a-color: #a5b6ff;
+  --md-accent-fg-color: #f6b93b;
+  --md-code-bg-color: #222737;
+  --md-code-fg-color: #f4f1e8;
+}
+
+[data-md-color-scheme] {
+  --md-primary-fg-color: var(--field);
+  --md-primary-bg-color: var(--field-ink);
+  --md-primary-bg-color--light: var(--field-ink);
+}
+
+/* Header and navigation */
+
+.md-header,
+.md-header--shadow {
+  box-shadow: none;
+}
+
+.md-header::after {
+  background: var(--frieze);
+  content: "";
+  display: block;
+  height: 8px;
+}
+
+.md-header__title {
+  font-stretch: 112%;
+  font-weight: 750;
+}
+
+.md-search__form,
+.md-search__form:hover {
+  background-color: var(--md-default-bg-color);
+  border-radius: 3px;
+}
+
+.md-search__input,
+.md-search__input::placeholder,
+.md-search__input + .md-search__icon {
+  color: var(--md-default-fg-color--light);
+}
+
+.md-nav--primary .md-nav__item--section > .md-nav__link {
+  color: var(--md-default-fg-color);
+  font-weight: 750;
+}
+
+@media screen and (min-width: 76.25em) {
+  .md-nav--primary .md-nav__link--active:not(label) {
+    font-weight: 650;
+    position: relative;
+  }
+
+  .md-nav--primary .md-nav__link--active:not(label)::before {
+    background: var(--atlas);
+    content: "";
+    height: 9px;
+    left: -16px;
+    position: absolute;
+    top: 5px;
+    width: 9px;
+  }
+}
+
+/* Text */
+
+.md-typeset {
+  font-size: 0.8rem;
+  line-height: 1.6;
+}
+
+.md-typeset h1,
+.md-typeset h2,
+.md-typeset h3 {
+  color: var(--md-default-fg-color);
+  font-stretch: 112%;
+  font-weight: 750;
+  letter-spacing: -0.015em;
+  line-height: 1.12;
+}
+
+.md-typeset h1 {
+  font-size: 2.1rem;
+}
+
+.md-typeset h2 {
+  font-size: 1.3rem;
+  margin-top: 2.2em;
+}
+
+.md-typeset h3 {
+  font-size: 0.95rem;
+}
+
+.md-typeset pre > code {
+  border-radius: 3px;
+}
+
+.md-typeset table:not([class]) {
+  border: 0;
+  border-radius: 0;
+  font-size: 0.72rem;
+}
+
+.md-typeset table:not([class]) th {
+  border-bottom: 2px solid var(--md-default-fg-color);
+  font-weight: 750;
+}
+
+.md-typeset table:not([class]) td {
+  border-top: 1px solid var(--line);
+}
+
+.md-typeset table:not([class]) :is(th, td):first-child {
+  padding-left: 0;
+}
+
+.md-footer,
+.md-footer-meta {
+  background-color: var(--ink);
+  color: #f4f1e8;
+}
+
+/* Home: the chips */
+
+.hero {
+  background: var(--field);
+  color: var(--field-ink);
+}
+
+.hero-in {
+  margin: auto;
+  max-width: 61rem;
+  padding: clamp(28px, 4vw, 60px) 0.8rem clamp(28px, 4vw, 52px);
+}
+
+.say {
+  align-items: end;
+  display: grid;
+  gap: 8px 48px;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+}
+
+.say h1 {
+  font-size: clamp(32px, 4.4vw, 54px);
+  font-stretch: 116%;
+  font-weight: 780;
+  grid-row: span 2;
+  letter-spacing: -0.025em;
+  line-height: 1.03;
+  margin: 0;
+  text-wrap: balance;
+}
+
+.say h1 span {
+  white-space: nowrap;
+}
+
+.say p {
+  font-size: 17px;
+  line-height: 1.5;
+  margin: 0;
+}
+
+.go {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+}
+
+.go a {
+  color: inherit;
+  font-weight: 650;
+  padding: 11px 0;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.go .main {
+  background: var(--ink);
+  border-radius: 3px;
+  color: #fff;
+  padding: 11px 18px;
+  text-decoration: none;
+}
+
+[data-md-color-scheme="slate"] .go .main {
+  background: var(--nano);
+  color: var(--ink);
+}
+
+.go a:hover {
+  text-decoration-thickness: 3px;
+}
+
+.hero :focus-visible,
+.chips input:focus-visible + label {
+  outline: 3px solid var(--titan);
+  outline-offset: 2px;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  margin-top: clamp(22px, 3vw, 36px);
+}
+
+.chips input {
+  opacity: 0;
+  position: absolute;
+}
+
+.chips label {
+  cursor: pointer;
+  font-size: 15px;
+  font-weight: 650;
+  padding: 11px 16px;
+}
+
+.chips input:checked + label {
+  background: var(--ink);
+  color: #fff;
+}
+
+.chip {
+  display: none;
+  margin: 0;
+  width: 100%;
+}
+
+#chip1:checked ~ .chip:nth-of-type(1),
+#chip2:checked ~ .chip:nth-of-type(2),
+#chip3:checked ~ .chip:nth-of-type(3) {
+  display: block;
+}
+
+.pair {
+  background: var(--ink);
+  display: grid;
+  grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr);
+}
+
+.chip svg {
+  display: block;
+  width: 100%;
+}
+
+.chip pre {
+  border-left: 1px solid #343a4c;
+  color: #c9ccd6;
+  contain: size;
+  font: 13.5px/1.6 var(--md-code-font);
+  margin: 0;
+  overflow: auto;
+  position: relative;
+  scrollbar-color: #575b68 transparent;
+}
+
+.chip pre code {
+  display: block;
+  font: inherit;
+  min-width: max-content;
+  padding: 20px 0;
+}
+
+.chip pre span {
+  display: inline-block;
+  min-width: 100%;
+  padding: 0 22px;
+}
+
+.chip pre b {
+  color: #fff;
+  font-weight: 500;
+}
+
+.chip pre .hit {
+  background: var(--nano);
+  color: var(--ink);
+}
+
+.chip pre .hit b {
+  color: var(--ink);
+}
+
+.chip figcaption {
+  font-size: 14px;
+  padding-top: 10px;
+}
+
+.chip figcaption code {
+  font: 0.93em var(--md-code-font);
+}
+
+.die { fill: var(--ink); }
+
+.joint { fill: none; stroke: var(--ink); stroke-width: 6; }
+.pads { fill: #c79a4b; }
+.b { fill: var(--c); transition: opacity 0.15s; }
+.b text {
+  fill: var(--t, #fff);
+  font: 700 19px Archivo, system-ui, sans-serif;
+  text-anchor: middle;
+}
+.b .note { font-size: 14px; font-weight: 500; }
+.titan { --c: var(--titan); }
+.atlas { --c: var(--atlas); }
+.memory { --c: var(--memory); }
+.tdu { --c: var(--tdu); }
+.nano { --c: var(--nano); --t: var(--ink); }
+.efpga { --c: var(--efpga); --t: var(--ink); }
+.io { --c: var(--io); --t: var(--ink); }
+.bus { --c: var(--bus); --t: var(--ink); }
+.chip.on .b:not(.hit) { opacity: 0.28; }
+
+/* Home: the first table of index.md, as tiles that are links */
+
+.md-typeset #start-here + * tbody {
+  display: grid;
+  gap: 2px;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+}
+
+.md-typeset #start-here + *,
+.md-typeset #start-here + * :is(.md-typeset__table, table) {
+  display: block;
+  margin-inline: 0;
+  padding: 0;
+}
+
+.md-typeset #start-here + * thead {
+  display: none;
+}
+
+.md-typeset #start-here + * tr {
+  background: var(--c);
+  color: var(--t, #fff);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  justify-content: space-between;
+  min-height: 128px;
+  padding: 16px;
+  position: relative;
+}
+
+.md-typeset #start-here + * tr:nth-child(1) { --c: var(--titan); }
+.md-typeset #start-here + * tr:nth-child(2) { --c: var(--io); --t: var(--ink); }
+.md-typeset #start-here + * tr:nth-child(3) { --c: var(--atlas); }
+.md-typeset #start-here + * tr:nth-child(4) { --c: var(--nano); --t: var(--ink); }
+.md-typeset #start-here + * tr:nth-child(5) { --c: var(--memory); }
+.md-typeset #start-here + * tr:nth-child(6) { --c: var(--efpga); --t: var(--ink); }
+.md-typeset #start-here + * tr:nth-child(7) { --c: var(--tdu); }
+.md-typeset #start-here + * tr:nth-child(8) { --c: var(--bus); --t: var(--ink); }
+.md-typeset #start-here + * tr:nth-child(9) { --c: var(--titan); }
+.md-typeset #start-here + * tr:nth-child(10) { --c: var(--io); --t: var(--ink); }
+
+.md-typeset #start-here + * td {
+  border: 0;
+  font-size: 15px;
+  line-height: 1.35;
+  padding: 0;
+}
+
+.md-typeset #start-here + * td code {
+  background: none;
+  color: inherit;
+  padding: 0;
+}
+
+.md-typeset #start-here + * td a {
+  color: inherit;
+  font-size: 18px;
+  font-stretch: 108%;
+  font-weight: 750;
+}
+
+.md-typeset #start-here + * td a::after {
+  content: "";
+  inset: 0;
+  position: absolute;
+}
+
+.md-typeset #start-here + * tr:is(:hover, :focus-within) a {
+  text-decoration: underline;
+  text-decoration-thickness: 3px;
+  text-underline-offset: 4px;
+}
+
+/* Diagrams */
+
+.md-typeset .diagram {
+  display: block;
+  margin: 1.8em 0;
+  max-width: none;
+  text-align: start;
+  width: 100%;
+}
+
+.diagram > div {
+  overflow-x: auto;
+}
+
+.diagram svg {
+  display: block;
+  height: auto;
+  min-width: 620px;
+  width: 100%;
+}
+
+.md-typeset .diagram figcaption {
+  color: var(--md-default-fg-color--light);
+  font-style: normal;
+  margin: 0.8em 0 0;
+  max-width: none;
+}
+
+/* Small screens */
+
+@media (max-width: 860px) {
+  .say,
+  .pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .chip pre {
+    border: 0;
+    border-top: 1px solid #343a4c;
+    contain: none;
+    max-height: 260px;
+  }
+
+  .chips label {
+    font-size: 14px;
+    padding: 11px;
+  }
+}
+
+@media (max-width: 560px) {
+  .b .note { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .b { transition: none; }
+}
+
+@media (min-width: 1000px) {
+  .md-typeset #start-here + * tbody {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+}

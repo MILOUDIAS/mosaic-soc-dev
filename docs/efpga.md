@@ -105,7 +105,7 @@ tasks through the TDU. The configuration key `soc.efpga` puts it in the SoC:
 | Block A's SoC with the fabric, its RTL test, and the same hardening, timing and bench with the macro in it | `configs/mosaic_block_efpga.yaml`, `flow/librelane/experimental/mosaic_block_efpga.sv`; `EFPGA_DESIGN` of `tb/mosaic_soc/run_generic.sh`; `efpga_block.sh` with a SoC configuration, `gen_filelist.py --efpga-macro`; `tb/efpga/run_soc_block.sh`, `tb_efpga_soc.sv` |
 | The same SoC with its own GF180MCU pad ring and a wafer.space 1x1 slot | `flow/librelane/experimental/mosaic_chip_efpga.sv`, `chip.sdc`, `pdn_chip.tcl`; `flow/librelane/slots/slot_1x1_efpga.yaml`; `EFPGA_CHIP` of `efpga_block.sh`; pad models in `tb/efpga/gf180_pads.sv` |
 | One command for the eFPGA's jobs, and its checks | `./mosaic efpga new`, `check`, `prove`, `run`, `macro`, `harden` (`harness/skills/efpga.py`); `./mosaic flow-preflight efpga`; `flow/librelane/scripts/efpga_harden.sh` |
-| The regression steps | `efpga_fabric`, `efpga_wrapper`, `efpga_powerup`, `efpga_diff`, `efpga_equiv`, `efpga_soc`, `efpga_design`, `efpga_log`, `efpga_floonoc`, `efpga_serv`, `efpga_medium`, `efpga_task`, `efpga_irq`, `efpga_blocka`, `efpga_synth`, and `efpga_netlist`, `efpga_diff_netlist`, `efpga_block`, `efpga_block_soc`, `efpga_chip`, `efpga_timed` and `efpga_delays`, run only when named, in `scripts/run_sweep.sh` |
+| The regression steps | `efpga_fabric`, `efpga_wrapper`, `efpga_powerup`, `efpga_diff`, `efpga_equiv`, `efpga_soc`, `efpga_design`, `efpga_log`, `efpga_floonoc`, `efpga_serv`, `efpga_medium`, `efpga_task`, `efpga_irq`, `efpga_blocka`, `efpga_synth`, `efpga_custom`, and `efpga_netlist`, `efpga_netlist_medium`, `efpga_diff_netlist`, `efpga_block`, `efpga_block_soc`, `efpga_chip`, `efpga_timed`, `efpga_delays`, `efpga_custom_nine` and `efpga_custom_soc`, run only when named, in `scripts/run_sweep.sh` |
 
 Block A's SoC with the fabric of `small` as a macro has a layout that is clean in
 every signoff check and accepted by MOSAIC's PPA gate, on which the designs meet
@@ -212,7 +212,10 @@ or less is one DSP, signed when both operands are signed; a wider multiply
 takes several, and the pieces of mixed signedness that cutting a signed one
 leaves go to the logic cells. Verilog's own rule decides the signedness: an
 expression with one unsigned operand is unsigned, so `a[3:0] * $signed(b)`
-is an unsigned multiply. A design that wants a DSP's registers or its
+is an unsigned multiply. A multiply wider than 8 bits goes to the DSPs whole
+only when it is unsigned: measured on 2026-12-17 with the shell's bus around
+them, an unsigned 16 x 16 product took four DSPs and 131 logic cells, and a
+signed 12 x 8 one a single DSP and 211 logic cells. A design that wants a DSP's registers or its
 accumulator instantiates `efpga_muladd` (`hw/efpga/efpga_muladd.v`, whose
 parameters are the MULADD's six configuration bits); its registers take a
 value on every clock of the fabric, so an accumulator adds `a * b` in every
@@ -303,6 +306,8 @@ the shell also drops the PDK variables. Run by hand it can still download a
 PDK, into `~/.ciel`: generate fabrics through the generator.
 
 ## In a generated SoC
+
+![The loader, bus port and worker slot of the wrapper between the SoC and the fabric](assets/diagrams/efpga.svg "While the fabric is cut off, the wrapper still answers the bus, and drives no pad and no interrupt.")
 
 ```yaml
 soc:
@@ -1363,6 +1368,12 @@ more compile jobs and a browser open on this 11 GB machine, were stopped for
 low memory during the Verilator build. On 2026-11-30, with `shell_regs16` on
 16 pads, it took 8,378 s alone on the machine. Run beside the `medium` proofs
 (3.6 GB), both were stopped for low memory: run the two one after the other.
+
+On the custom fabric of `configs/mosaic_efpga_custom.yaml`, measured on
+2026-12-17 beside other jobs: `efpga_custom` took 653 s with its 16 runs and two
+refusals, and `efpga_custom_soc` 6,029 s: the boot with `mac_regs` ends at
+34 ms (2,180 s) and the one with `mem_regs` at 35 ms (2,731 s), at 13 to 16 µs
+of simulated time per second, each after a Verilator build with two compile jobs.
 
 ```bash
 nix develop .#sim --command tb/efpga/run.sh
