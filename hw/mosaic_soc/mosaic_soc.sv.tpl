@@ -23,6 +23,15 @@
       debug_hart_mask = (1 << max(1, nh)) - 1
   interrupt_hart_mask = xheep.get_extension("interrupt_hart_mask") or 0
   efpga = xheep.get_extension("efpga")
+  # The fabrics after the first of a soc.efpga list: fabric k is efpga<k>
+  # (docs/design-notes/efpga_multi_fabric_design.md).
+  more = (xheep.get_extension("efpgas") or [])[1:]
+  def efpga_cat(suffix):  # the signals of every fabric, fabric k's in bit k
+      if not more:
+          return "efpga" + suffix
+      return "{" + ", ".join(f["name"] + suffix for f in reversed(more)) + ", efpga" + suffix + "}"
+  def efpga_describe(f):
+      return ", ".join("%s %s" % (k, f[k]) for k in ("preset", "luts", "dsps", "regfiles") if k in f)
   hart_roles = []
   for group in xheep.cpus():
       hart_roles.extend([group.role] * group.count)
@@ -278,18 +287,57 @@ module mosaic_soc
   logic efpga_task_wake, efpga_task_park, efpga_task_sleep, efpga_task_pop, efpga_task_pop_gnt;
   logic [31:0] efpga_task_pop_data;
   logic efpga_intr;  // the design's interrupt: the PLIC's source efpga_intr
+% for f in more:
+<% n = f["name"] %>\
+  // fabric ${f["index"]} of soc.efpga: the same, its slot ${n.upper()}_TDU_SLOT, its source ${n}_intr
+  reg_req_t ${n}_reg_req;
+  reg_rsp_t ${n}_reg_rsp;
+  obi_req_t ${n}_win_req;
+  obi_resp_t ${n}_win_resp;
+  logic ${n}_task_wake, ${n}_task_park, ${n}_task_sleep, ${n}_task_pop, ${n}_task_pop_gnt;
+  logic [31:0] ${n}_task_pop_data;
+  logic ${n}_intr;
+% endfor
+% if more:
+  // The always-on bus's port of the eFPGA registers: fabric k's at offset
+  // k*0x1000, picked by addr[15:12]; an address of no fabric reads 0 and its
+  // writes are dropped.
+  reg_req_t efpga_ao_req;
+  reg_rsp_t efpga_ao_rsp;
+  always_comb begin
+    efpga_reg_req = efpga_ao_req;
+    efpga_reg_req.valid = efpga_ao_req.valid && efpga_ao_req.addr[15:12] == 4'd0;
+% for f in more:
+    ${f["name"]}_reg_req = efpga_ao_req;
+    ${f["name"]}_reg_req.valid = efpga_ao_req.valid && efpga_ao_req.addr[15:12] == 4'd${f["index"]};
+% endfor
+    case (efpga_ao_req.addr[15:12])
+      4'd0: efpga_ao_rsp = efpga_reg_rsp;
+% for f in more:
+      4'd${f["index"]}: efpga_ao_rsp = ${f["name"]}_reg_rsp;
+% endfor
+      default: efpga_ao_rsp = '{rdata: '0, error: 1'b0, ready: 1'b1};
+    endcase
+  end
+% endif
 % if tdu_enabled:
   logic [mosaic_soc_pkg::TDU_SLOTS-1:0] tdu_slot_sleep, tdu_slot_wake, tdu_slot_park;
-  assign tdu_slot_sleep = {efpga_task_sleep, core_sleep};
+  assign tdu_slot_sleep = {${"".join(f["name"] + "_task_sleep, " for f in reversed(more))}efpga_task_sleep, core_sleep};
   assign core_wake = tdu_slot_wake[NRHARTS-1:0];
   assign core_park = tdu_slot_park[NRHARTS-1:0];
   assign efpga_task_wake = tdu_slot_wake[mosaic_soc_pkg::EFPGA_TDU_SLOT];
   assign efpga_task_park = tdu_slot_park[mosaic_soc_pkg::EFPGA_TDU_SLOT];
+% for f in more:
+  assign ${f["name"]}_task_wake = tdu_slot_wake[mosaic_soc_pkg::${f["name"].upper()}_TDU_SLOT];
+  assign ${f["name"]}_task_park = tdu_slot_park[mosaic_soc_pkg::${f["name"].upper()}_TDU_SLOT];
+% endfor
 % else:
-  assign efpga_task_wake = 1'b0;
-  assign efpga_task_park = 1'b0;
-  assign efpga_task_pop_gnt = 1'b0;
-  assign efpga_task_pop_data = '0;
+% for n in ["efpga"] + [f["name"] for f in more]:
+  assign ${n}_task_wake = 1'b0;
+  assign ${n}_task_park = 1'b0;
+  assign ${n}_task_pop_gnt = 1'b0;
+  assign ${n}_task_pop_data = '0;
+% endfor
 % endif
 % endif
 
@@ -588,6 +636,10 @@ module mosaic_soc
 % if efpga:
       .efpga_slave_req_o(efpga_win_req),
       .efpga_slave_resp_i(efpga_win_resp),
+% for f in more:
+      .${f["name"]}_slave_req_o(${f["name"]}_win_req),
+      .${f["name"]}_slave_resp_i(${f["name"]}_win_resp),
+% endfor
 % endif
       .ext_core_instr_req_o(ext_core_instr_req_o),
       .ext_core_instr_resp_i(ext_core_instr_resp_i),
@@ -690,8 +742,8 @@ module mosaic_soc
       .ext_peripheral_slave_req_o,
       .ext_peripheral_slave_resp_i,
 % if efpga:
-      .efpga_req_o(efpga_reg_req),
-      .efpga_rsp_i(efpga_reg_rsp),
+      .efpga_req_o(${"efpga_ao_req" if more else "efpga_reg_req"}),
+      .efpga_rsp_i(${"efpga_ao_rsp" if more else "efpga_reg_rsp"}),
 % endif
       .ext_dma_slot_tx_i,
       .ext_dma_slot_rx_i,
@@ -713,9 +765,9 @@ module mosaic_soc
       .tdu_core_wake_o(tdu_slot_wake),
       .tdu_core_park_o(tdu_slot_park),
       .tdu_irq_o(tdu_irq),
-      .tdu_hw_pop_req_i(efpga_task_pop),
-      .tdu_hw_pop_gnt_o(efpga_task_pop_gnt),
-      .tdu_hw_pop_data_o(efpga_task_pop_data)
+      .tdu_hw_pop_req_i(${efpga_cat("_task_pop")}),
+      .tdu_hw_pop_gnt_o(${efpga_cat("_task_pop_gnt")}),
+      .tdu_hw_pop_data_o(${efpga_cat("_task_pop_data")})
 % else:
       .tdu_core_running_i(core_running),
       .tdu_core_sleep_i(core_sleep),
@@ -734,7 +786,10 @@ module mosaic_soc
       .ROWS(${efpga["rows"]}),
       .COLS(${efpga["cols"]}),
       .FBPR(${efpga["frame_bits_per_row"]}),
-      .MFPC(${efpga["max_frames_per_col"]})
+      .MFPC(${efpga["max_frames_per_col"]})${"," if more else ""}
+% if more:
+      .FABRIC(0)
+% endif
   ) mosaic_efpga_i (
       .clk_i,
       .rst_ni(rst_n_sync && debug_reset_n),
@@ -756,6 +811,36 @@ module mosaic_soc
       .pad_oe_o({${", ".join(f"efpga_pad_{k}_oe_o" for k in reversed(range(efpga["pads"])))}})
   );
 
+% for f in more:
+<% n = f["name"]; pads = list(reversed(range(f["first_pad"], f["first_pad"] + f["pads"]))) %>\
+  // Fabric ${f["index"]} of soc.efpga (${efpga_describe(f)}): its own registers,
+  // window, TDU slot, interrupt and pads efpga_pad_${pads[-1]} to efpga_pad_${pads[0]}.
+  mosaic_efpga #(
+      .ROWS(${f["rows"]}),
+      .COLS(${f["cols"]}),
+      .FBPR(${f["frame_bits_per_row"]}),
+      .MFPC(${f["max_frames_per_col"]}),
+      .FABRIC(${f["index"]})
+  ) mosaic_${n}_i (
+      .clk_i,
+      .rst_ni(rst_n_sync && debug_reset_n),
+      .reg_req_i(${n}_reg_req),
+      .reg_rsp_o(${n}_reg_rsp),
+      .obi_req_i(${n}_win_req),
+      .obi_resp_o(${n}_win_resp),
+      .task_wake_i(${n}_task_wake),
+      .task_park_i(${n}_task_park),
+      .task_sleep_o(${n}_task_sleep),
+      .task_pop_o(${n}_task_pop),
+      .task_pop_gnt_i(${n}_task_pop_gnt),
+      .task_pop_data_i(${n}_task_pop_data),
+      .irq_o(${n}_intr),
+      .pad_in_i({${", ".join(f"efpga_pad_{k}_i" for k in pads)}}),
+      .pad_out_o({${", ".join(f"efpga_pad_{k}_o" for k in pads)}}),
+      .pad_oe_o({${", ".join(f"efpga_pad_{k}_oe_o" for k in pads)}})
+  );
+
+% endfor
 % endif
   peripheral_subsystem peripheral_subsystem_i (
       .clk_i,
@@ -769,6 +854,9 @@ module mosaic_soc
       .w25q128jw_controller_intr_i(w25q128jw_controller_intr),
 % if efpga:
       .efpga_intr_i(efpga_intr),
+% for f in more:
+      .${f["name"]}_intr_i(${f["name"]}_intr),
+% endfor
 % endif
       .cio_gpio_i(gpio_in),
       .cio_gpio_o(gpio_out),

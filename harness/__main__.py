@@ -977,13 +977,13 @@ def cmd_efpga(args):
         result = efpga.new_design(args.name, args.dir)
     elif args.efpga_cmd == "check":
         result = efpga.check_designs(args.design, preset=args.preset, config=args.config,
-                                     macro=args.macro,
+                                     macro=args.macro, fabric=args.fabric,
                                      on_output=output)
     elif args.efpga_cmd == "prove":
         result = efpga.prove_designs(args.design, preset=args.preset, config=args.config,
-                                     on_output=output)
+                                     fabric=args.fabric, on_output=output)
     elif args.efpga_cmd == "run":
-        result = efpga.run_design(args.design, config=args.config, test=args.test,
+        result = efpga.run_design(args.designs, config=args.config, test=args.test,
                                   more=args.more, macro=args.macro, layout=args.layout, div=args.div,
                                   delays=args.delays,
                                   on_output=output)
@@ -1812,6 +1812,8 @@ def main():
                                "soc.efpga: its preset or its counts")
     ef_check.add_argument("--macro", help="the fabric hardened (mosaic efpga macro): check "
                                            "on its netlist instead of the RTL")
+    ef_check.add_argument("--fabric", type=int, default=0, metavar="K",
+                          help="with --config of several fabrics: fabric K (default: 0)")
     ef_prove = ef_sub.add_parser(
         "prove", help="The same proved: equal to their RTL on the fabric for every input in "
                       "every cycle (formal, minutes; no test needed)")
@@ -1822,15 +1824,20 @@ def main():
     ef_prove.add_argument("--config",
                           help="instead of --preset, the fabric of a SoC configuration's "
                                "soc.efpga: its preset or its counts")
+    ef_prove.add_argument("--fabric", type=int, default=0, metavar="K",
+                          help="with --config of several fabrics: fabric K (default: 0)")
     ef_run = ef_sub.add_parser(
         "run", help="A Verilog design in the SoC's eFPGA, loaded by its firmware and simulated")
-    ef_run.add_argument("design", help="a module named after its file, with the shell's ports")
+    ef_run.add_argument("designs", nargs="+", metavar="design",
+                        help="a module named after its file, with the shell's ports; with "
+                             "several fabrics one per fabric, in order, - for none")
     ef_run.add_argument("--config", default="configs/mosaic_efpga_demo.yaml",
                         help="a SoC configuration with soc.efpga (default: %(default)s)")
     ef_run.add_argument("--test", help="the user's check, uint32_t efpga_test(void) in C")
     ef_run.add_argument("--more", action="append", default=[], metavar="DESIGN",
-                        help="with --test: another design for the same fabric, not loaded "
-                             "at boot; the check loads it from efpga_designs.h; repeatable")
+                        help="with --test: another design, for fabric K with DESIGN@K (default 0), "
+                             "not loaded at boot; the check loads it from efpga_designs.h; "
+                             "repeatable")
     ef_run.add_argument("--macro", help="the fabric hardened (mosaic efpga macro): "
                                          "time the design on it first, refuse it if it fails")
     ef_run.add_argument("--layout", help="the SoC's final views with that macro, for the "

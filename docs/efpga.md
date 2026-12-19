@@ -645,6 +645,94 @@ by the CLINT's backstop timer, not by the PLIC (2026-11-30). The cv32e20
 prints "Illegal instruction" for the check's `csrr mhartid` and takes no trap.
 It prints the same line for the `csrr mhartid` of `titan_smp`, which passes.
 
+### Several fabrics
+
+`soc.efpga` can be a list, one entry per fabric, each a preset or the counts
+of a custom fabric; the fabrics need not be the same. A mapping is a list of
+one, and a list of one generates what the mapping does, byte for byte.
+`configs/mosaic_efpga_multi.yaml` has two: `small`, and a custom fabric of 96
+LUT4, 4 DSPs and 4 RegFiles.
+
+```yaml
+  efpga:
+    - preset: small
+    - luts: 96
+      dsps: 4
+      regfiles: 4
+```
+
+Each fabric works alone, with its own wrapper, design, registers, window,
+interrupt, TDU slot and pads. For fabric `k`:
+
+| What | Fabric 0 (and the only one) | Fabric `k` |
+|---|---|---|
+| registers | `0x200C_0000` | `0x200C_0000 + k * 0x1000` |
+| user window | `0x5000_0000`, 4 KB | `0x5000_0000 + k * 0x1000`, 4 KB |
+| PLIC source | 52 (`efpga_intr`) | `52 + k` (`efpga<k>_intr`) |
+| TDU slot | `NUM_HARTS` | `NUM_HARTS + k` |
+| pads | `efpga_pad_0` on | after those of fabric `k - 1` |
+| names in the SoC | `mosaic_efpga_i`, `EFPGA_WIN_IDX` | `mosaic_efpga<k>_i`, `EFPGA<k>_WIN_IDX` |
+
+The always-on bus has one port for all the fabrics' registers, split by
+address bits [15:12]; an address of no fabric in it reads 0 and takes writes
+without an error. The generator builds fabric `k` in `generated/efpga_<k>/`
+and copies its core to module `eFPGA_<k>`; tiles of the same name and text are
+compiled once, and two fabrics with a tile of the same name and different text
+are refused.
+
+Firmware takes fabric `k` with the `_at` forms of `efpga.h`:
+`mosaic_efpga_reg_at(k, offset)`, `mosaic_efpga_load_at`,
+`mosaic_efpga_connect_at`, `mosaic_efpga_irq_enable_at`,
+`mosaic_efpga_irq_pending_at`, `mosaic_efpga_task_at` and
+`MOSAIC_EFPGA_WINDOW_AT(k)`. The old names are fabric 0. The header has
+`MOSAIC_EFPGA_COUNT`, `MOSAIC_EFPGA_STRIDE`, `MOSAIC_EFPGA_FIRST_PADS` and
+`MOSAIC_EFPGA_PAD_COUNTS` only with several fabrics; `efpga.h` takes one
+fabric without them. At cold boot the firmware loads the design of each fabric
+from flash. A refused unload, clock or stream of a fabric stops the loads of
+that fabric only. The failure TITAN reports is the first, with the fabric in
+bits [15:12].
+
+One design per fabric, in order, `-` for a fabric left empty; `--more
+DESIGN@K` puts a design for fabric `K` in TITAN's image, where fabric `K`'s
+arrays are `efpga<K>_<design>` (fabric 0's keep `efpga_<design>`):
+
+```bash
+./mosaic efpga run tb/efpga/irq_job.v tb/efpga/irq_job.v --config configs/mosaic_efpga_multi.yaml \
+    --more tb/efpga/task_count.v@0 --more tb/efpga/task_count.v@1 --test tb/efpga/multi_test.c
+./mosaic efpga check my_design.v --config configs/mosaic_efpga_multi.yaml --fabric 1
+```
+
+`pack_flash.py` takes `--efpga` and `--efpga-unload` once per fabric, in the
+same order; `EFPGA_STREAM` of `sw/firmware/Makefile` and `EFPGA_DESIGN` of
+`run_fw.sh` take a list.
+
+A design's tag is 16 bits of a hash of its placement, and a wrapper takes an
+unload whose tag is that of the design in its fabric. Two designs on two
+fabrics with the same tag and different unload streams are refused when they
+are compiled: the unload of one, written to the other fabric, would pass the
+check.
+
+The check `tb/efpga/multi_test.c` (sweep step `efpga_multi`, run only when named) runs on TITAN
+with `irq_job` in both fabrics. Both count down at once; each interrupt is its
+own fabric's source, the lower claimed first; fabric 0 is unloaded and loaded
+with `task_count` while fabric 1's job runs on and interrupts; a task for
+fabric 0's slot goes to fabric 0 alone; fabric 1 is swapped to `task_count`
+and takes its own slot's task; fabric 0's unload written to fabric 1 is
+refused at its tag (cause 5). On 2026-12-19 it passed in 2 hours 40 minutes: the custom fabric simulates about 13 µs of the SoC's time per second, `small` 84, and `./mosaic efpga run` gives a run 5 hours. `efpga_multi_log` and
+`efpga_multi_floonoc` do the same on the LOG and FlooNoC buses.
+
+Limits:
+
+- at most 12 fabrics, with 32 pads in all;
+- with `scheduler.tdu`, `16 - N` harts for `N` fabrics;
+- the TDU has one queue: a task at its head for one fabric's slot waits there,
+  and the tasks behind it with it, until that fabric takes it, as for a hart;
+- nothing is timed: `--macro`, `--delays`, `--layout` and `--div` are for one
+  fabric, and each of several runs at the reset clock, one cycle in 4;
+- the physical flow takes one fabric (`flow-preflight` refuses a list);
+- the whole SoC changes with a list, so a list is not a drop-in for a hardened
+  design.
+
 ## How the fabric is configured
 
 The fabric core is the module `eFPGA`. Each of the eight pads has an input

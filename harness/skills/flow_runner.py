@@ -209,7 +209,8 @@ FLOWS: Dict[str, Dict[str, Any]] = {
         "scopes": ["testbench", "simulation", "integration", "physical"],
         "approval": False,
         "evidence": False,
-        "timeout": 3600,
+        # A custom eFPGA fabric simulates at ~13 us/s: 20M cycles is 4.4 h.
+        "timeout": 5 * 3600,
     },
     # ── unit / fabric TBs ──
     "tb-tl-obi": {

@@ -92,6 +92,14 @@ def summary(built):
             f"{built['dsps']} DSPs, {built['regfiles']} RegFiles, {built['pads']} pads")
 
 
+def fabrics(value):
+    """The fabrics of ``soc.efpga``: none, a mapping (one fabric) or a list of
+    mappings, as a list (docs/design-notes/efpga_multi_fabric_design.md)."""
+    if value is None:
+        return []
+    return [value] if isinstance(value, dict) else list(value)
+
+
 def fabric_of(efpga):
     """custom_fabric of the counts of a ``soc.efpga`` mapping; its other keys
     (those mosaic_config and mcu_gen add) are ignored."""

@@ -353,6 +353,11 @@ FLASH_XIP_SIZE = 0x0100_0000
 EFPGA_WINDOW_BASE = 0x5000_0000
 EFPGA_WINDOW_SIZE = 0x0000_1000
 VALID_EFPGA_PRESETS = frozenset({"small", "medium"})
+# soc.efpga as a list (docs/design-notes/efpga_multi_fabric_design.md): fabric
+# k after the first takes PLIC source 52 + k from the 11 external interrupts,
+# and the pads of all fabrics share the 32 GPIO pins.
+EFPGA_MAX_FABRICS = 12
+EFPGA_MAX_PADS = 32
 TAPEOUT_CORE_MATRIX = (
     {
         "ip": "serv",
@@ -444,6 +449,22 @@ MANDATORY_USER_PERIPHERALS = frozenset({"rv_plic"})
 MULTICORE_USER_PERIPHERALS = frozenset({"rv_timer"})
 
 SOC_NAME_RE = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
+
+
+def _efpga_entry_errors(efpga: Mapping[str, Any]) -> List[str]:
+    """The errors of one fabric of soc.efpga: a preset or the counts."""
+    counts = set(efpga) & set(efpga_fabric.COUNTS)
+    if "preset" in efpga and counts:
+        return ["soc.efpga: give preset or the counts, not both"]
+    if counts:  # a custom fabric (efpga_fabric.py)
+        return efpga_fabric.count_errors(efpga)
+    if "preset" not in efpga:
+        return [f"soc.efpga: give preset (one of {sorted(VALID_EFPGA_PRESETS)}) or luts"]
+    errors = _unknown_keys("soc.efpga", efpga, frozenset({"preset"}))
+    preset = efpga["preset"]
+    if not isinstance(preset, str) or preset not in VALID_EFPGA_PRESETS:
+        errors.append(f"soc.efpga.preset {preset!r} not in {sorted(VALID_EFPGA_PRESETS)}")
+    return errors
 
 
 def _unknown_keys(path: str, value: Mapping[str, Any], allowed: FrozenSet[str]) -> List[str]:
@@ -882,25 +903,30 @@ def validate_soc_config(cfg: Any, allow_sim_only: bool = True) -> List[str]:
 
     efpga = soc.get("efpga")
     if efpga is not None:
-        if not isinstance(efpga, dict):
-            errors.append("soc.efpga must be a mapping")
+        if isinstance(efpga, list) and not efpga:
+            errors.append("soc.efpga: a list of at least one fabric")
+        elif not isinstance(efpga, (dict, list)) or (
+                isinstance(efpga, list) and not all(isinstance(f, dict) for f in efpga)):
+            errors.append("soc.efpga must be a mapping or a list of mappings")
         else:
-            counts = set(efpga) & set(efpga_fabric.COUNTS)
-            if "preset" in efpga and counts:
-                errors.append("soc.efpga: give preset or the counts, not both")
-            elif counts:  # a custom fabric (efpga_fabric.py)
-                errors.extend(efpga_fabric.count_errors(efpga))
-            elif "preset" not in efpga:
-                errors.append(
-                    f"soc.efpga: give preset (one of {sorted(VALID_EFPGA_PRESETS)}) or luts"
-                )
-            else:
-                errors.extend(_unknown_keys("soc.efpga", efpga, frozenset({"preset"})))
-                preset = efpga["preset"]
-                if not isinstance(preset, str) or preset not in VALID_EFPGA_PRESETS:
-                    errors.append(
-                        f"soc.efpga.preset {preset!r} not in {sorted(VALID_EFPGA_PRESETS)}"
-                    )
+            entries, entry_errors = efpga_fabric.fabrics(efpga), []
+            for k, entry in enumerate(entries):
+                found = _efpga_entry_errors(entry)
+                if isinstance(efpga, list):  # name the entry: soc.efpga[1]...
+                    found = [e.replace("soc.efpga", f"soc.efpga[{k}]", 1) for e in found]
+                entry_errors.extend(found)
+            errors.extend(entry_errors)
+            if len(entries) > EFPGA_MAX_FABRICS:
+                errors.append(f"soc.efpga: {len(entries)} fabrics, at most {EFPGA_MAX_FABRICS}")
+            if not entry_errors:
+                try:  # imported here: efpga_gen is large and only this needs it
+                    from .efpga_gen import efpga_pads
+                except ImportError:
+                    from efpga_gen import efpga_pads
+                pads = sum(efpga_pads(entry) for entry in entries)
+                if pads > EFPGA_MAX_PADS:
+                    errors.append(f"soc.efpga: the fabrics have {pads} pads, "
+                                  f"the SoC {EFPGA_MAX_PADS}")
 
     spi_mode = soc.get("spi_mode", "full")
     if spi_mode not in VALID_SPI_MODE:
@@ -1225,12 +1251,19 @@ def validate_soc_config(cfg: Any, allow_sim_only: bool = True) -> List[str]:
             f"MOSAIC platform services support at most 16 harts, "
             f"configuration has {total_cores}"
         )
-    elif soc.get("efpga") is not None and tdu_enabled and total_cores > 15:
-        # hw/efpga/mosaic_efpga.sv: the fabric is the TDU's slot after the harts.
-        errors.append(
-            f"soc.efpga takes the TDU's last worker slot: at most 15 harts with "
-            f"scheduler.tdu, configuration has {total_cores}"
-        )
+    elif soc.get("efpga") is not None and tdu_enabled:
+        # hw/efpga/mosaic_efpga.sv: fabric k is the TDU's slot NUM_HARTS + k.
+        n = len(soc["efpga"]) if isinstance(soc["efpga"], list) else 1
+        if n == 1 and total_cores > 15:
+            errors.append(
+                f"soc.efpga takes the TDU's last worker slot: at most 15 harts with "
+                f"scheduler.tdu, configuration has {total_cores}"
+            )
+        elif n > 1 and total_cores + n > 16:
+            errors.append(
+                f"soc.efpga: {n} fabrics take the TDU's last {n} worker slots: at most "
+                f"{16 - n} harts with scheduler.tdu, configuration has {total_cores}"
+            )
 
     peripherals = soc.get("peripherals", [])
     if not isinstance(peripherals, list):

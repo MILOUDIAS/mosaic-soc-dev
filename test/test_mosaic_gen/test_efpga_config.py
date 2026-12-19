@@ -86,7 +86,7 @@ def test_the_demo_validates_and_omitting_the_key_is_valid():
         ({}, "soc.efpga: give preset (one of ['medium', 'small']) or luts"),
         ({"preset": "small", "pads": 8}, "soc.efpga: give preset or the counts, not both"),
         ({"preset": "small", "brams": 1}, "soc.efpga.brams: unknown key"),
-        ("small", "soc.efpga must be a mapping"),
+        ("small", "soc.efpga must be a mapping or a list of mappings"),
         ({"preset": ["small"]}, "soc.efpga.preset ['small'] not in ['medium', 'small']"),
     ],
 )

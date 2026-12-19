@@ -7,6 +7,7 @@
   is_mc = xheep.is_multi_core()
   nh = xheep.num_harts()
   efpga = xheep.get_extension("efpga")
+  more = (xheep.get_extension("efpgas") or [])[1:]  # fabric k of a soc.efpga list: efpga<k>
 %>
 
 module peripheral_subsystem
@@ -38,6 +39,9 @@ module peripheral_subsystem
     input  logic                w25q128jw_controller_intr_i,
 % if efpga:
     input  logic                efpga_intr_i,
+% for f in more:
+    input  logic                ${f["name"]}_intr_i,
+% endfor
 % endif
 
     // UART
@@ -208,6 +212,9 @@ module peripheral_subsystem
   assign intr_vector[${interrupts["w25q128jw_controller_intr_event"]}] = w25q128jw_controller_intr_i;
 % if efpga:
   assign intr_vector[${interrupts["efpga_intr"]}] = efpga_intr_i;  // hw/efpga/mosaic_efpga.sv
+% for f in more:
+  assign intr_vector[${interrupts[f["name"] + "_intr"]}] = ${f["name"]}_intr_i;  // fabric ${f["index"]}
+% endfor
 % else:
   assign intr_vector[${interrupts["efpga_intr"]}] = 1'b0;  // soc.efpga has none
 % endif

@@ -24,7 +24,7 @@ import hashlib
 import json
 import re
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
 
 import yaml
 
@@ -122,13 +122,22 @@ def new_design(name: str, directory: str = ".") -> SkillResult:
                            "about 10 minutes")})
 
 
-def _soc_efpga(config: str) -> Tuple[Dict[str, Any], List[str]]:
-    """The soc.efpga of a configuration, or the errors that refuse it."""
+def _fabrics(config: str) -> List[Dict[str, Any]]:
+    """The fabrics of a configuration's soc.efpga, a list (efpga_fabric.fabrics)."""
+    return efpga_fabric.fabrics((yaml.safe_load(Path(config).read_text()).get("soc") or {}).get("efpga"))
+
+
+def _soc_efpga(config: str, fabric: int = 0) -> Tuple[Dict[str, Any], List[str]]:
+    """Fabric `fabric` of the soc.efpga of a configuration, or the errors that
+    refuse it."""
     if not Path(config).is_file():
         return {}, [f"no configuration at {config}"]
-    efpga = (yaml.safe_load(Path(config).read_text()).get("soc") or {}).get("efpga")
-    if not efpga:
+    fabrics = _fabrics(config)
+    if not fabrics:
         return {}, [f"{config} has no eFPGA (soc.efpga)"]
+    if not 0 <= fabric < len(fabrics):
+        return {}, [f"--fabric {fabric}: {config} has fabrics 0 to {len(fabrics) - 1}"]
+    efpga = fabrics[fabric]
     return efpga, [] if "preset" in efpga else efpga_fabric.count_errors(efpga)
 
 
@@ -139,14 +148,17 @@ def _no_hardened(efpga: Dict[str, Any]) -> str:
         f": its counts build {like}'s grid, so use preset: {like}" if like else "")
 
 
-def _fabric(preset: Optional[str], config: Optional[str]) -> Tuple[str, Dict[str, Any], List[str]]:
+def _fabric(preset: Optional[str], config: Optional[str],
+            fabric: int = 0) -> Tuple[str, Dict[str, Any], List[str]]:
     """EFPGA_PRESET of check and prove, the soc.efpga it comes from, and the
-    errors: --preset (small by default), or --config's soc.efpga, its preset
-    or the fabric.csv of its counts, written to build/efpga_custom/<the first
-    12 hex digits of its sha256>.csv."""
+    errors: --preset (small by default), or --config's soc.efpga (its fabric
+    `fabric` if a list), its preset or the fabric.csv of its counts, written
+    to build/efpga_custom/<the first 12 hex digits of its sha256>.csv."""
     if preset and config:
         return "", {}, ["give --preset or --config, not both"]
-    efpga, errors = _soc_efpga(config) if config else ({"preset": preset or "small"}, [])
+    if fabric and not config:
+        return "", {}, ["--fabric picks a fabric of --config"]
+    efpga, errors = _soc_efpga(config, fabric) if config else ({"preset": preset or "small"}, [])
     if errors:
         return "", efpga, errors
     if "preset" in efpga:
@@ -161,7 +173,7 @@ def _fabric(preset: Optional[str], config: Optional[str]) -> Tuple[str, Dict[str
 
 
 def check_designs(designs: List[str], *, preset: Optional[str] = None,
-                  config: Optional[str] = None,
+                  config: Optional[str] = None, fabric: int = 0,
                   macro: Optional[str] = None, runner: Optional[FlowRunner] = None,
                   on_output: Optional[Callable[[str], None]] = None) -> SkillResult:
     """tb/efpga/run_diff.sh: each design's RTL and the fabric configured with
@@ -169,7 +181,7 @@ def check_designs(designs: List[str], *, preset: Optional[str] = None,
     every cycle; with --macro, on the hardened fabric's netlist. The fabric is
     --preset's or --config's (_fabric)."""
     designs, macro, config = [str(user_path(d)) for d in designs], _abs(macro), _abs(config)
-    preset, efpga, errors = _fabric(preset, config)
+    preset, efpga, errors = _fabric(preset, config, fabric)
     errors = [f"no design at {d}" for d in designs if not Path(d).is_file()] + errors
     rep = Preflight(stage="efpga")
     if macro and efpga and "preset" not in efpga:
@@ -191,7 +203,7 @@ def check_designs(designs: List[str], *, preset: Optional[str] = None,
 
 
 def prove_designs(designs: List[str], *, preset: Optional[str] = None,
-                  config: Optional[str] = None,
+                  config: Optional[str] = None, fabric: int = 0,
                   runner: Optional[FlowRunner] = None,
                   on_output: Optional[Callable[[str], None]] = None) -> SkillResult:
     """tb/efpga/run_equiv.sh: each design's RTL and the fabric configured with
@@ -199,7 +211,7 @@ def prove_designs(designs: List[str], *, preset: Optional[str] = None,
     a negative control of each that must give a counterexample. The fabric is
     --preset's or --config's (_fabric)."""
     designs = [str(user_path(d)) for d in designs]
-    preset, _, errors = _fabric(preset, _abs(config))
+    preset, _, errors = _fabric(preset, _abs(config), fabric)
     errors = [f"no design at {d}" for d in designs if not Path(d).is_file()] + errors
     if errors:
         return _refused("refused before running", errors)
@@ -207,7 +219,7 @@ def prove_designs(designs: List[str], *, preset: Optional[str] = None,
                                         env={"EFPGA_PRESET": preset}, on_output=on_output)
 
 
-def run_design(design: str, *, config: str = DEFAULT_CONFIG,
+def run_design(designs: Union[str, Sequence[str]], *, config: str = DEFAULT_CONFIG,
                test: Optional[str] = None, more: Sequence[str] = (),
                macro: Optional[str] = None,
                layout: Optional[str] = None, div: Optional[int] = None,
@@ -220,12 +232,16 @@ def run_design(design: str, *, config: str = DEFAULT_CONFIG,
     which takes the user's C check; one without, as Block A, runs
     tb/mosaic_soc/run_generic.sh, whose hart 0 checks the design's window word 0
     (tb/efpga/shell_regs.v) and takes no user check. `more` are designs the
-    check loads itself (EFPGA_MORE of run_fw.sh), untimed."""
-    design, config, test, macro, layout, delays = (
-        _abs(p) for p in (design, config, test, macro, layout, delays))
-    more = [_abs(m) for m in more]
+    check loads itself (EFPGA_MORE of run_fw.sh), untimed; DESIGN@K is one for
+    fabric K. With several fabrics, `designs` has one design per fabric, in
+    order, - for none."""
+    designs = [designs] if isinstance(designs, str) else list(designs)
+    designs = [d if d == "-" else _abs(d) for d in designs]
+    config, test, macro, layout, delays = (_abs(p) for p in (config, test, macro, layout, delays))
+    more = [_abs(m.rsplit("@", 1)[0]) + (f"@{m.rsplit('@', 1)[1]}" if "@" in m else "")
+            for m in more]
     errors = []
-    for path in [design] + more:
+    for path in [d for d in designs if d != "-"] + [m.rsplit("@", 1)[0] for m in more]:
         if not Path(path).is_file():
             errors.append(f"no design at {path}")
     if more and not test:
@@ -235,11 +251,27 @@ def run_design(design: str, *, config: str = DEFAULT_CONFIG,
     if not Path(config).is_file():
         return _refused("refused", errors + [f"no configuration at {config}"])
     soc = yaml.safe_load(Path(config).read_text()).get("soc") or {}
-    if not soc.get("efpga"):
+    fabrics = _fabrics(config)
+    n = len(fabrics)
+    if not fabrics:
         errors.append(f"{config} has no eFPGA (soc.efpga)")
-    elif "preset" not in soc["efpga"] and (macro or layout or delays):
-        errors.append(_no_hardened(soc["efpga"]))
+    elif n > 1:
+        for name, value in (("macro", macro), ("layout", layout), ("delays", delays),
+                            ("div", div)):
+            if value is not None:
+                errors.append(f"--{name} is for one fabric: {config} has {n}")
+        macro = layout = delays = div = None  # refused above; not checked again below
+    elif "preset" not in fabrics[0] and (macro or layout or delays):
+        errors.append(_no_hardened(fabrics[0]))
+    if fabrics and len(designs) != n:
+        errors.append(f"{len(designs)} design{'s' if len(designs) != 1 else ''} for {n} eFPGA "
+                      f"fabric{'s' if n != 1 else ''}")
+    for m in more:
+        if "@" in m and not (m.rsplit("@", 1)[1].isdigit() and int(m.rsplit("@", 1)[1]) < max(n, 1)):
+            errors.append(f"--more {m}: the SoC has fabrics 0 to {max(n, 1) - 1}")
     generic = (soc.get("memory") or {}).get("sram_kb", 32) == 0
+    if generic and n > 1:
+        errors.append(f"{config} has no SRAM: run_generic.sh runs one fabric")
     if test and generic:
         errors.append(f"{config} has no SRAM, so the design runs under "
                       "run_generic.sh, whose hart 0 checks window word 0 and "
@@ -262,7 +294,7 @@ def run_design(design: str, *, config: str = DEFAULT_CONFIG,
     if errors:
         return _refused("refused before running", errors)
 
-    env = {"EFPGA_DESIGN": _abs(design)}
+    env = {"EFPGA_DESIGN": " ".join(designs)}
     for key, value in (("EFPGA_TEST", _abs(test)), ("EFPGA_MACRO", _abs(macro)),
                        ("EFPGA_VIEWS", _abs(layout)),
                        ("EFPGA_DIV", str(div) if div else None), ("EFPGA_DELAYS", delays),

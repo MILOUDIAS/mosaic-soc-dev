@@ -145,7 +145,10 @@ class MosaicConfig:
     ao_rv_timer: bool = True     # mosaic_clint still serves per-hart timers
     ao_fast_intr: bool = True
     # soc.efpga, e.g. {"preset": "small"}; None: no fabric (docs/efpga.md).
+    # With a list, the first fabric, and efpgas all of them
+    # (docs/design-notes/efpga_multi_fabric_design.md).
     efpga: Optional[Dict[str, Any]] = None
+    efpgas: List[Dict[str, Any]] = field(default_factory=list)
 
     # Derived fields (set during build())
     total_cores: int = 0
@@ -321,7 +324,8 @@ def parse_yaml(path: PurePath) -> MosaicConfig:
     cfg.gpio_ao = soc.get("gpio_ao", True)
     cfg.ao_rv_timer = soc.get("ao_rv_timer", True)
     cfg.ao_fast_intr = soc.get("ao_fast_intr", True)
-    cfg.efpga = soc.get("efpga")
+    cfg.efpgas = efpga_gen.efpga_fabric.fabrics(soc.get("efpga"))
+    cfg.efpga = cfg.efpgas[0] if cfg.efpgas else None
     cfg.bus = soc.get("bus", "obi")
     if cfg.bus not in VALID_BUS_TYPES:
         raise RuntimeError(
@@ -531,16 +535,23 @@ def mosaic_to_xheep_kwargs(
     # ── 4. Pad ring ──
     # configs/pad_cfg.py gives the eFPGA's pads their pins; mcu_gen adds the
     # geometry of the generated fabric before rendering.
-    system.add_extension(
-        "efpga",
-        cfg.efpga
-        and {
-            **cfg.efpga,
-            "window_base": EFPGA_WINDOW_BASE,
+    # Fabric k: names efpga<k> (k > 0), its window 4 KiB after k-1's, and its
+    # pads numbered on from k-1's.
+    efpgas, first_pad = [], 0
+    for k, entry in enumerate(cfg.efpgas):
+        pads = efpga_gen.efpga_pads(entry)
+        efpgas.append({
+            **entry,
+            "window_base": EFPGA_WINDOW_BASE + k * EFPGA_WINDOW_SIZE,
             "window_size": EFPGA_WINDOW_SIZE,
-            "pads": efpga_gen.efpga_pads(cfg.efpga),
-        },
-    )
+            "pads": pads,
+            "index": k,
+            "name": "efpga" if k == 0 else f"efpga{k}",
+            "first_pad": first_pad,
+        })
+        first_pad += pads
+    system.add_extension("efpgas", efpgas)
+    system.add_extension("efpga", efpgas[0] if efpgas else None)
     pad_path = _resolve_repo_path(pads_cfg_path)
     try:
         pad_ring = load_config.load_pad_cfg(pad_path, system)
@@ -595,13 +606,18 @@ def mosaic_to_xheep_kwargs(
     stack_size = _string2int(config["linker_script"]["stack_size"])
     heap_size = _string2int(config["linker_script"]["heap_size"])
 
-    plic_used_n_interrupts = len(config["interrupts"]["list"])
+    # Fabric k > 0 of a soc.efpga list: PLIC source efpga_intr + k, taken from
+    # the external interrupts (docs/design-notes/efpga_multi_fabric_design.md).
+    int_list = {**config["interrupts"]["list"],
+                **{f'{f["name"]}_intr': config["interrupts"]["list"]["efpga_intr"] + f["index"]
+                   for f in efpgas[1:]}}
+    plic_used_n_interrupts = len(int_list)
     plit_n_interrupts = config["interrupts"]["number"]
     ext_int_list = {
         f"EXT_INTR_{k}": v
         for k, v in enumerate(range(plic_used_n_interrupts, plit_n_interrupts))
     }
-    interrupts = {**config["interrupts"]["list"], **ext_int_list}
+    interrupts = {**int_list, **ext_int_list}
 
     # Stack + heap must fit the writable memory the design actually has. In the
     # external-memory profile that is the declared off-chip region, not the

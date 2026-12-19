@@ -508,7 +508,7 @@ def resolved_manifest(
                 "gpio_ao": mosaic_cfg.gpio_ao,
                 "ao_rv_timer": mosaic_cfg.ao_rv_timer,
                 "ao_fast_intr": mosaic_cfg.ao_fast_intr,
-                "efpga": mosaic_cfg.efpga,
+                "efpga": mosaic_cfg.efpgas if len(mosaic_cfg.efpgas) > 1 else mosaic_cfg.efpga,
             },
             "memory": {
                 "declared_sram_kb": mosaic_cfg.memory.sram_kb,

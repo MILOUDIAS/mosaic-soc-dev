@@ -22,6 +22,7 @@
   nh = xheep.num_harts()
   dma_stride = 2 if is_mc else 3
   efpga = xheep.get_extension("efpga")
+  more = (xheep.get_extension("efpgas") or [])[1:]  # fabric k of a soc.efpga list: efpga<k>
 %>
 
 module system_bus
@@ -90,6 +91,10 @@ module system_bus
 
     output obi_req_t  efpga_slave_req_o,
     input  obi_resp_t efpga_slave_resp_i,
+% for f in more:
+    output obi_req_t  ${f["name"]}_slave_req_o,
+    input  obi_resp_t ${f["name"]}_slave_resp_i,
+% endfor
 % endif
 
     // External slave ports
@@ -230,6 +235,9 @@ module system_bus
   assign flash_mem_slave_req_o = int_slave_req[mosaic_soc_pkg::FLASH_MEM_IDX];
 % if efpga:
   assign efpga_slave_req_o = int_slave_req[mosaic_soc_pkg::EFPGA_WIN_IDX];
+% for f in more:
+  assign ${f["name"]}_slave_req_o = int_slave_req[mosaic_soc_pkg::${f["name"].upper()}_WIN_IDX];
+% endfor
 % endif
 
   // External slave requests
@@ -288,6 +296,9 @@ module system_bus
   assign int_slave_resp[mosaic_soc_pkg::FLASH_MEM_IDX] = flash_mem_slave_resp_i;
 % if efpga:
   assign int_slave_resp[mosaic_soc_pkg::EFPGA_WIN_IDX] = efpga_slave_resp_i;
+% for f in more:
+  assign int_slave_resp[mosaic_soc_pkg::${f["name"].upper()}_WIN_IDX] = ${f["name"]}_slave_resp_i;
+% endfor
 % endif
 
   // External slave responses

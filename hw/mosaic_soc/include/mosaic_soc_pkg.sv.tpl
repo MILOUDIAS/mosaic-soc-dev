@@ -23,6 +23,8 @@
   nh = xheep.num_harts()
   tdu_enabled = is_mc and bool(xheep.get_extension("tdu_enabled"))
   efpga = xheep.get_extension("efpga")
+  # The fabrics after the first of a soc.efpga list: fabric k is EFPGA<k>.
+  more = (xheep.get_extension("efpgas") or [])[1:]
 %>
 
 package mosaic_soc_pkg;
@@ -92,7 +94,7 @@ package mosaic_soc_pkg;
   //must be power of two
   localparam int unsigned MEM_SIZE = 32'h${f'{memory_ss.ram_size_address():08X}'};
 
-  localparam SYSTEM_XBAR_NSLAVE = ${memory_ss.ram_numbanks() + (6 if efpga else 5)};
+  localparam SYSTEM_XBAR_NSLAVE = ${memory_ss.ram_numbanks() + (6 if efpga else 5) + len(more)};
 
   localparam int unsigned LOG_SYSTEM_XBAR_NMASTER = SYSTEM_XBAR_NMASTER > 1 ? $clog2(SYSTEM_XBAR_NMASTER) : 32'd1;
   localparam int unsigned LOG_SYSTEM_XBAR_NSLAVE = SYSTEM_XBAR_NSLAVE > 1 ? $clog2(SYSTEM_XBAR_NSLAVE) : 32'd1;
@@ -149,7 +151,10 @@ package mosaic_soc_pkg;
   // The eFPGA is the TDU's last worker slot, after the harts
   // (hw/efpga/mosaic_efpga.sv).
   localparam int unsigned EFPGA_TDU_SLOT = NUM_HARTS;
-  localparam int unsigned TDU_SLOTS = NUM_HARTS + 1;
+% for f in more:
+  localparam int unsigned ${f["name"].upper()}_TDU_SLOT = NUM_HARTS + ${f["index"]};
+% endfor
+  localparam int unsigned TDU_SLOTS = NUM_HARTS + ${1 + len(more)};
 % endif
 
 % endif
@@ -170,6 +175,13 @@ package mosaic_soc_pkg;
   localparam logic[31:0] EFPGA_WIN_SIZE = 32'h${f'{efpga["window_size"]:08X}'};
   localparam logic[31:0] EFPGA_WIN_END_ADDRESS = EFPGA_WIN_START_ADDRESS + EFPGA_WIN_SIZE;
   localparam logic[31:0] EFPGA_WIN_IDX = 32'd${memory_ss.ram_numbanks() + 5};
+% for f in more:
+<% n = f["name"].upper() %>\
+  localparam logic[31:0] ${n}_WIN_START_ADDRESS = 32'h${f'{f["window_base"]:08X}'};
+  localparam logic[31:0] ${n}_WIN_SIZE = 32'h${f'{f["window_size"]:08X}'};
+  localparam logic[31:0] ${n}_WIN_END_ADDRESS = ${n}_WIN_START_ADDRESS + ${n}_WIN_SIZE;
+  localparam logic[31:0] ${n}_WIN_IDX = 32'd${memory_ss.ram_numbanks() + 5 + f["index"]};
+% endfor
 % endif
 
   localparam addr_map_rule_t [SYSTEM_XBAR_NSLAVE-1:0] XBAR_ADDR_RULES = '{
@@ -182,7 +194,11 @@ package mosaic_soc_pkg;
       '{ idx: PERIPHERAL_IDX, start_addr: PERIPHERAL_START_ADDRESS, end_addr: PERIPHERAL_END_ADDRESS },
       '{ idx: FLASH_MEM_IDX, start_addr: FLASH_MEM_START_ADDRESS, end_addr: FLASH_MEM_END_ADDRESS }${"," if efpga else ""}
 % if efpga:
-      '{ idx: EFPGA_WIN_IDX, start_addr: EFPGA_WIN_START_ADDRESS, end_addr: EFPGA_WIN_END_ADDRESS }
+      '{ idx: EFPGA_WIN_IDX, start_addr: EFPGA_WIN_START_ADDRESS, end_addr: EFPGA_WIN_END_ADDRESS }${"," if more else ""}
+% for f in more:
+<% n = f["name"].upper() %>\
+      '{ idx: ${n}_WIN_IDX, start_addr: ${n}_WIN_START_ADDRESS, end_addr: ${n}_WIN_END_ADDRESS }${"," if f is not more[-1] else ""}
+% endfor
 % endif
   };
 
@@ -198,7 +214,7 @@ package mosaic_soc_pkg;
   };
 
   // Non-memory tier: tier-local slave indices (default decode -> ERROR)
-  localparam int unsigned NONMEM_TIER_NSLAVE = ${6 if efpga else 5};
+  localparam int unsigned NONMEM_TIER_NSLAVE = ${(6 if efpga else 5) + len(more)};
   localparam logic [31:0] NONMEM_ERROR_IDX = 32'd0;
   localparam logic [31:0] NONMEM_DEBUG_IDX = 32'd1;
   localparam logic [31:0] NONMEM_AO_PERIPHERAL_IDX = 32'd2;
@@ -206,6 +222,9 @@ package mosaic_soc_pkg;
   localparam logic [31:0] NONMEM_FLASH_MEM_IDX = 32'd4;
 % if efpga:
   localparam logic [31:0] NONMEM_EFPGA_WIN_IDX = 32'd5;
+% for f in more:
+  localparam logic [31:0] NONMEM_${f["name"].upper()}_WIN_IDX = 32'd${5 + f["index"]};
+% endfor
 % endif
   localparam addr_map_rule_t [NONMEM_TIER_NSLAVE-1:0] NONMEM_TIER_RULES = '{
       '{ idx: NONMEM_ERROR_IDX, start_addr: ERROR_START_ADDRESS, end_addr: ERROR_END_ADDRESS },
@@ -214,7 +233,11 @@ package mosaic_soc_pkg;
       '{ idx: NONMEM_PERIPHERAL_IDX, start_addr: PERIPHERAL_START_ADDRESS, end_addr: PERIPHERAL_END_ADDRESS },
       '{ idx: NONMEM_FLASH_MEM_IDX, start_addr: FLASH_MEM_START_ADDRESS, end_addr: FLASH_MEM_END_ADDRESS }${"," if efpga else ""}
 % if efpga:
-      '{ idx: NONMEM_EFPGA_WIN_IDX, start_addr: EFPGA_WIN_START_ADDRESS, end_addr: EFPGA_WIN_END_ADDRESS }
+      '{ idx: NONMEM_EFPGA_WIN_IDX, start_addr: EFPGA_WIN_START_ADDRESS, end_addr: EFPGA_WIN_END_ADDRESS }${"," if more else ""}
+% for f in more:
+<% n = f["name"].upper() %>\
+      '{ idx: NONMEM_${n}_WIN_IDX, start_addr: ${n}_WIN_START_ADDRESS, end_addr: ${n}_WIN_END_ADDRESS }${"," if f is not more[-1] else ""}
+% endfor
 % endif
   };
 

@@ -47,8 +47,22 @@
 #define MOSAIC_EFPGA_USER_RESET 0x2u
 #define MOSAIC_EFPGA_CLEAR 0x4u
 
+/* A soc.efpga list (docs/design-notes/efpga_multi_fabric_design.md): fabric
+ * k's registers and window are k strides after fabric 0's, its PLIC source and
+ * TDU slot k after fabric 0's. The _at(k, ...) forms take fabric k; the others
+ * are fabric 0, the only one of a mapping. */
+#ifndef MOSAIC_EFPGA_COUNT
+#define MOSAIC_EFPGA_COUNT 1u
+#define MOSAIC_EFPGA_STRIDE 0x1000u
+#endif
+#define MOSAIC_EFPGA_WINDOW_AT(fabric) (MOSAIC_EFPGA_WINDOW_BASE + (fabric) * MOSAIC_EFPGA_STRIDE)
+
+static inline volatile uint32_t *mosaic_efpga_reg_at(uint32_t fabric, uint32_t offset) {
+    return (volatile uint32_t *)(uintptr_t)(MOSAIC_EFPGA_BASE + fabric * MOSAIC_EFPGA_STRIDE + offset);
+}
+
 static inline volatile uint32_t *mosaic_efpga_reg(uint32_t offset) {
-    return (volatile uint32_t *)(uintptr_t)(MOSAIC_EFPGA_BASE + offset);
+    return mosaic_efpga_reg_at(0u, offset);
 }
 
 // Writes `count` words of a stream to BITSTREAM: <design>.hex, which loads a
@@ -60,15 +74,20 @@ static inline volatile uint32_t *mosaic_efpga_reg(uint32_t offset) {
 // MOSAIC_EFPGA_BUSY if it never ended. A load leaves the timeout and blocked
 // flags as they were. After a reset that kept power, the fabric still holds
 // the design that ran (TAG is not 0), and the loader takes only its unload.
-static inline uint32_t mosaic_efpga_load(const volatile uint32_t *words, uint32_t count) {
+static inline uint32_t mosaic_efpga_load_at(uint32_t fabric, const volatile uint32_t *words,
+                                            uint32_t count) {
     for (uint32_t index = 0; index < count; ++index) {
-        *mosaic_efpga_reg(MOSAIC_EFPGA_BITSTREAM) = words[index];
+        *mosaic_efpga_reg_at(fabric, MOSAIC_EFPGA_BITSTREAM) = words[index];
     }
-    uint32_t status = *mosaic_efpga_reg(MOSAIC_EFPGA_STATUS);
+    uint32_t status = *mosaic_efpga_reg_at(fabric, MOSAIC_EFPGA_STATUS);
     for (uint32_t reads = 64u; (status & MOSAIC_EFPGA_BUSY) != 0u && reads != 0u; --reads) {
-        status = *mosaic_efpga_reg(MOSAIC_EFPGA_STATUS);
+        status = *mosaic_efpga_reg_at(fabric, MOSAIC_EFPGA_STATUS);
     }
     return status;
+}
+
+static inline uint32_t mosaic_efpga_load(const volatile uint32_t *words, uint32_t count) {
+    return mosaic_efpga_load_at(0u, words, count);
 }
 
 #ifdef MOSAIC_EFPGA_PADS
@@ -86,10 +105,12 @@ static inline void mosaic_efpga_pads(uint32_t mask) {
 
 // Connects a configured fabric to the bus and its edges, with the user reset
 // held for one write and then released.
-static inline void mosaic_efpga_connect(void) {
-    *mosaic_efpga_reg(MOSAIC_EFPGA_CONTROL) = MOSAIC_EFPGA_USER_RESET;
-    *mosaic_efpga_reg(MOSAIC_EFPGA_CONTROL) = 0u;
+static inline void mosaic_efpga_connect_at(uint32_t fabric) {
+    *mosaic_efpga_reg_at(fabric, MOSAIC_EFPGA_CONTROL) = MOSAIC_EFPGA_USER_RESET;
+    *mosaic_efpga_reg_at(fabric, MOSAIC_EFPGA_CONTROL) = 0u;
 }
+
+static inline void mosaic_efpga_connect(void) { mosaic_efpga_connect_at(0u); }
 
 #ifdef MOSAIC_EFPGA_PLIC_SOURCE
 // The design's interrupt is source MOSAIC_EFPGA_PLIC_SOURCE of the PLIC, a
@@ -104,20 +125,27 @@ static inline volatile uint32_t *mosaic_plic_reg(uint32_t offset) {
 
 // Lets the design's interrupt reach `target` (priority 1 over the target's
 // threshold, 0 out of reset), or not.
-static inline void mosaic_efpga_irq_enable(uint32_t target, uint32_t on) {
-    const uint32_t word = MOSAIC_EFPGA_PLIC_SOURCE / 32u;
-    const uint32_t bit = 1u << (MOSAIC_EFPGA_PLIC_SOURCE % 32u);
+static inline void mosaic_efpga_irq_enable_at(uint32_t fabric, uint32_t target, uint32_t on) {
+    const uint32_t source = MOSAIC_EFPGA_PLIC_SOURCE + fabric;
+    const uint32_t word = source / 32u;
+    const uint32_t bit = 1u << (source % 32u);
     volatile uint32_t *enable = mosaic_plic_reg(MOSAIC_PLIC_IE0_OFFSET(target) + 4u * word);
-    *mosaic_plic_reg(MOSAIC_PLIC_PRIO_OFFSET(MOSAIC_EFPGA_PLIC_SOURCE)) = 1u;
+    *mosaic_plic_reg(MOSAIC_PLIC_PRIO_OFFSET(source)) = 1u;
     *enable = on ? (*enable | bit) : (*enable & ~bit);
 }
 
-// Whether the PLIC holds the design's interrupt pending.
-static inline uint32_t mosaic_efpga_irq_pending(void) {
-    const uint32_t word = MOSAIC_EFPGA_PLIC_SOURCE / 32u;
-    const uint32_t pending = *mosaic_plic_reg(MOSAIC_PLIC_IP0_OFFSET + 4u * word);
-    return (pending >> (MOSAIC_EFPGA_PLIC_SOURCE % 32u)) & 1u;
+static inline void mosaic_efpga_irq_enable(uint32_t target, uint32_t on) {
+    mosaic_efpga_irq_enable_at(0u, target, on);
 }
+
+// Whether the PLIC holds the design's interrupt pending.
+static inline uint32_t mosaic_efpga_irq_pending_at(uint32_t fabric) {
+    const uint32_t source = MOSAIC_EFPGA_PLIC_SOURCE + fabric;
+    const uint32_t pending = *mosaic_plic_reg(MOSAIC_PLIC_IP0_OFFSET + 4u * (source / 32u));
+    return (pending >> (source % 32u)) & 1u;
+}
+
+static inline uint32_t mosaic_efpga_irq_pending(void) { return mosaic_efpga_irq_pending_at(0u); }
 
 // Claims the pending interrupt of `target` with the highest priority, and
 // returns its source (MOSAIC_EFPGA_PLIC_SOURCE for the design's), 0 if none.
@@ -147,11 +175,12 @@ static inline void mosaic_plic_complete(uint32_t target, uint32_t source) {
 // slot did not take is taken back from the queue; one the design did not end
 // is parked. A design must drop a task that was parked or cut
 // (docs/efpga.md); one that cannot needs its user reset before the next.
-static inline uint32_t mosaic_efpga_task(uint16_t task_id, uint32_t *result, uint32_t polls) {
-    const uint32_t slot = 1u << MOSAIC_EFPGA_TDU_SLOT;
-    const tdu_task_t task = {task_id, (uint8_t)MOSAIC_EFPGA_TDU_SLOT, 0u};
+static inline uint32_t mosaic_efpga_task_at(uint32_t fabric, uint16_t task_id, uint32_t *result,
+                                            uint32_t polls) {
+    const uint32_t slot = 1u << (MOSAIC_EFPGA_TDU_SLOT + fabric);
+    const tdu_task_t task = {task_id, (uint8_t)(MOSAIC_EFPGA_TDU_SLOT + fabric), 0u};
     if (!tdu_get_task_status().empty) return MOSAIC_EFPGA_TASK_NOT_TAKEN;
-    *mosaic_efpga_reg(MOSAIC_EFPGA_STATUS) = MOSAIC_EFPGA_CUT;
+    *mosaic_efpga_reg_at(fabric, MOSAIC_EFPGA_STATUS) = MOSAIC_EFPGA_CUT;
     const uint32_t mask = tdu_get_wake_mask();
     tdu_set_wake_mask(slot);  // the push wakes the slot and no hart
     uint32_t outcome = MOSAIC_EFPGA_TASK_NOT_TAKEN;
@@ -174,16 +203,20 @@ static inline uint32_t mosaic_efpga_task(uint16_t task_id, uint32_t *result, uin
                 for (left = 16u; !(asleep = tdu_get_core_status().sleeping & slot) && left != 0u;)
                     --left;
             }
-            if (!asleep || (*mosaic_efpga_reg(MOSAIC_EFPGA_STATUS) & MOSAIC_EFPGA_CUT)) {
+            if (!asleep || (*mosaic_efpga_reg_at(fabric, MOSAIC_EFPGA_STATUS) & MOSAIC_EFPGA_CUT)) {
                 outcome = parked ? MOSAIC_EFPGA_TASK_PARKED : MOSAIC_EFPGA_TASK_CUT;
             } else {
-                *result = *mosaic_efpga_reg(MOSAIC_EFPGA_RESULT);
+                *result = *mosaic_efpga_reg_at(fabric, MOSAIC_EFPGA_RESULT);
                 outcome = MOSAIC_EFPGA_TASK_DONE;
             }
         }
     }
     tdu_set_wake_mask(mask);
     return outcome;
+}
+
+static inline uint32_t mosaic_efpga_task(uint16_t task_id, uint32_t *result, uint32_t polls) {
+    return mosaic_efpga_task_at(0u, task_id, result, polls);
 }
 #endif
 

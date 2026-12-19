@@ -27,7 +27,10 @@
 
 module tdu #(
     parameter int unsigned NUM_HARTS = 7,
-    parameter tdu_pkg::sched_mode_e RESET_SCHED_MODE = tdu_pkg::SCHED_STATIC
+    parameter tdu_pkg::sched_mode_e RESET_SCHED_MODE = tdu_pkg::SCHED_STATIC,
+    // Workers that are not harts (the eFPGA fabrics of soc.efpga), on the
+    // last NUM_HW_POP slots: hardware pop i serves slot NUM_HARTS - NUM_HW_POP + i.
+    parameter int unsigned NUM_HW_POP = 1
 ) (
     input  logic clk_i,
     input  logic rst_ni,
@@ -51,15 +54,15 @@ module tdu #(
     // Event interrupt to the TITAN core (asserted on task enqueue)
     output logic                 tdu_irq_o,
 
-    // A worker that is not a hart (the eFPGA wrapper of soc.efpga, on the last
-    // slot) takes the head of the queue as a hart does with a read of
-    // TASK_POP, but only a head whose core_hint names that slot. A request is
-    // granted in a cycle without such a read, and the grant carries the head
-    // it took, or 0, the queue then left as it was. Tie the request low where
-    // there is no such worker.
-    input  logic                 hw_pop_req_i,
-    output logic                 hw_pop_gnt_o,
-    output logic [31:0]          hw_pop_data_o
+    // A worker that is not a hart (the eFPGA wrapper of soc.efpga, on one of
+    // the last NUM_HW_POP slots) takes the head of the queue as a hart does
+    // with a read of TASK_POP, but only a head whose core_hint names its slot.
+    // A request is granted in a cycle without such a read, and the grant
+    // carries the head it took, or 0, the queue then left as it was. Tie the
+    // request low where there is no such worker.
+    input  logic [NUM_HW_POP-1:0]       hw_pop_req_i,
+    output logic [NUM_HW_POP-1:0]       hw_pop_gnt_o,
+    output logic [NUM_HW_POP-1:0][31:0] hw_pop_data_o
 );
 
   import reg_pkg::*;
@@ -129,12 +132,15 @@ module tdu #(
   // The pop of a worker that is not a hart (see the port list). A read of
   // TASK_POP in the same cycle goes first; the request waits a cycle. A head
   // meant for a hart stays for the hart.
-  logic hw_pop_take;
-  assign hw_pop_gnt_o  = hw_pop_req_i &&
-                         !(req_valid && !req_write && req_addr == TDU_TASK_POP_OFFSET);
-  assign hw_pop_take   = hw_pop_gnt_o && !empty &&
-                         pop_data.core_hint == TASK_HINT_BITS'(NUM_HARTS - 1);
-  assign hw_pop_data_o = hw_pop_take ? pop_data : 32'h0;
+  // Only the port of the head's slot can take it.
+  logic [NUM_HW_POP-1:0] hw_pop_take;
+  for (genvar i = 0; i < NUM_HW_POP; i++) begin : g_hw_pop
+    assign hw_pop_gnt_o[i]  = hw_pop_req_i[i] &&
+                              !(req_valid && !req_write && req_addr == TDU_TASK_POP_OFFSET);
+    assign hw_pop_take[i]   = hw_pop_gnt_o[i] && !empty &&
+                              pop_data.core_hint == TASK_HINT_BITS'(NUM_HARTS - NUM_HW_POP + i);
+    assign hw_pop_data_o[i] = hw_pop_take[i] ? pop_data : 32'h0;
+  end
 
   always_comb begin
     // Defaults
@@ -261,7 +267,7 @@ module tdu #(
         endcase
       end
     end
-    if (hw_pop_take) pop = 1'b1;
+    if (|hw_pop_take) pop = 1'b1;
   end
 
   assign reg_rsp_o = '{error: error_d, ready: ready_d, rdata: rdata_d};

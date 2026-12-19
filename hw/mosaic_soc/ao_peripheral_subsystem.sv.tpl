@@ -18,6 +18,7 @@
   }[sched_mode]
   nh = xheep.num_harts()
   efpga = xheep.get_extension("efpga")
+  n_efpga = len(xheep.get_extension("efpgas") or [])  # a soc.efpga list: one TDU slot each
   # With the eFPGA the TDU has one more worker slot than harts, the last.
   tdu_slots = "mosaic_soc_pkg::TDU_SLOTS" if efpga else "mosaic_soc_pkg::NUM_HARTS"
 %>
@@ -158,10 +159,17 @@ module ao_peripheral_subsystem
     output logic                                      tdu_irq_o
 % if efpga:
     ,
+% if n_efpga > 1:
+    // The pops of the eFPGA fabrics, the TDU's last worker slots: fabric k's in [k]
+    input  logic [${n_efpga - 1}:0]       tdu_hw_pop_req_i,
+    output logic [${n_efpga - 1}:0]       tdu_hw_pop_gnt_o,
+    output logic [${n_efpga - 1}:0][31:0] tdu_hw_pop_data_o
+% else:
     // The pop of the eFPGA, the TDU's last worker slot
     input  logic        tdu_hw_pop_req_i,
     output logic        tdu_hw_pop_gnt_o,
     output logic [31:0] tdu_hw_pop_data_o
+% endif
 % endif
 % endif
 );
@@ -722,7 +730,10 @@ module ao_peripheral_subsystem
 % if tdu_enabled:
   tdu #(
       .NUM_HARTS(${tdu_slots}),
-      .RESET_SCHED_MODE(${sched_mode_sv})
+      .RESET_SCHED_MODE(${sched_mode_sv})${"," if n_efpga > 1 else ""}
+% if n_efpga > 1:
+      .NUM_HW_POP(${n_efpga})
+% endif
   ) tdu_i (
       .clk_i          (clk_i),
       .rst_ni         (rst_ni),

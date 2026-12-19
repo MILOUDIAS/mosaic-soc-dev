@@ -10,7 +10,10 @@ unload stream: the loader writes the unload to the BITSTREAM register of the
 design's eFPGA (soc.efpga) if a reset kept a design in the fabric, then the
 stream, before it wakes the workers. With --efpga-div N, an entry between them
 sets the fabric's clock to one cycle in N (the CLKDIV register, N - 1): the N
-the design was timed at, which a reset puts back to 4.
+the design was timed at, which a reset puts back to 4. A design with several
+fabrics (a soc.efpga list) takes --efpga and --efpga-unload once per fabric, in
+order, - for a fabric left empty; fabric k's entries go to its registers,
+k * the manifest's stride after fabric 0's.
 """
 
 from __future__ import annotations
@@ -60,7 +63,10 @@ def pack(
     efpga_stream: Path | None = None,
     efpga_unload: Path | None = None,
     efpga_div: int | None = None,
+    efpgas: Sequence[tuple[int, Path, Path, int | None]] = (),
 ) -> dict:
+    """The flash image. efpga_stream, efpga_unload and efpga_div are those of
+    fabric 0; efpgas has a (fabric, stream, unload, div) per fabric."""
     manifest = json.loads(manifest_path.read_text())
     images = manifest.get("images")
     if not isinstance(images, list) or not images:
@@ -113,21 +119,33 @@ def pack(
             }
         )
 
-    streams = {}  # kind -> (bytes, its deployment record)
+    streams = {}  # (fabric, kind) -> (bytes, its deployment record)
     if efpga_div is not None and efpga_stream is None:
         raise PackError("--efpga-div sets the clock of the design of --efpga")
+    fabrics = list(efpgas)
     if efpga_stream is not None or efpga_unload is not None:
-        if "efpga" not in manifest:
-            raise PackError("the design has no eFPGA (soc.efpga) to load a bitstream into")
-        if efpga_stream is None or efpga_unload is None:
+        fabrics.insert(0, (0, efpga_stream, efpga_unload, efpga_div))
+    if fabrics and "efpga" not in manifest:
+        raise PackError("the design has no eFPGA (soc.efpga) to load a bitstream into")
+    count = int(manifest.get("efpga", {}).get("count", 1))
+    stride = int(manifest.get("efpga", {}).get("stride", "0x1000"), 0)
+    if len(fabrics) > 1 and any(div is not None for *_, div in fabrics):
+        raise PackError("--efpga-div is for one fabric: several share the reset clock")
+    for fabric, stream_path, unload_path, div in fabrics:
+        if not 0 <= fabric < count:
+            raise PackError(f"fabric {fabric}: the design has {count} eFPGA fabric"
+                            + ("s" if count != 1 else ""))
+        if [f for f, *_ in fabrics].count(fabric) > 1:
+            raise PackError(f"fabric {fabric} twice")
+        if stream_path is None or unload_path is None:
             raise PackError("--efpga and --efpga-unload go together: a reset keeps the "
                             "design in the fabric, which only its unload removes")
-        destination = manifest["efpga"]["registers"]
-        parts = [(KIND_EFPGA_UNLOAD, efpga_unload), (KIND_EFPGA, efpga_stream)]
-        if efpga_div is not None:
-            if not 1 <= efpga_div <= 16:
-                raise PackError(f"--efpga-div {efpga_div}: the fabric's clock is one cycle in 1 to 16")
-            parts.insert(1, (KIND_EFPGA_CLKDIV, efpga_div))
+        destination = f"0x{int(manifest['efpga']['registers'], 0) + fabric * stride:08X}"
+        parts = [(KIND_EFPGA_UNLOAD, unload_path), (KIND_EFPGA, stream_path)]
+        if div is not None:
+            if not 1 <= div <= 16:
+                raise PackError(f"--efpga-div {div}: the fabric's clock is one cycle in 1 to 16")
+            parts.insert(1, (KIND_EFPGA_CLKDIV, div))
         for kind, path in parts:
             if kind == KIND_EFPGA_CLKDIV:
                 words, at, source = [path - 1], f"0x{int(destination, 0) + CLKDIV:08X}", f"one cycle in {path}"
@@ -138,7 +156,7 @@ def pack(
             stream = struct.pack(f"<{len(words)}I", *words)
             crc = binascii.crc32(stream) & 0xFFFF_FFFF
             entries.append((kind, int(at, 0), len(stream), cursor, crc))
-            streams[kind] = stream, {
+            streams[fabric, kind] = stream, {
                 "destination": at,
                 "flash_offset": f"0x{cursor:08X}",
                 "size": len(stream),
@@ -189,10 +207,16 @@ def pack(
             "crc32": f"0x{table_crc:08X}",
         },
         "images": deployments,
-        "efpga_bitstream": streams.get(KIND_EFPGA, (None, None))[1],
-        "efpga_unload": streams.get(KIND_EFPGA_UNLOAD, (None, None))[1],
-        "efpga_clkdiv": streams.get(KIND_EFPGA_CLKDIV, (None, None))[1],
+        "efpga_bitstream": streams.get((0, KIND_EFPGA), (None, None))[1],
+        "efpga_unload": streams.get((0, KIND_EFPGA_UNLOAD), (None, None))[1],
+        "efpga_clkdiv": streams.get((0, KIND_EFPGA_CLKDIV), (None, None))[1],
     }
+    if len(fabrics) > 1:
+        deployment["efpga_fabrics"] = [
+            {"fabric": fabric,
+             "bitstream": streams[fabric, KIND_EFPGA][1],
+             "unload": streams[fabric, KIND_EFPGA_UNLOAD][1]}
+            for fabric, *_ in fabrics]
     output.with_suffix(".json").write_text(json.dumps(deployment, indent=2, sort_keys=True) + "\n")
     return deployment
 
@@ -202,9 +226,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--manifest", required=True, type=Path)
     parser.add_argument("--image", action="append", default=[], metavar="ID=BIN")
     parser.add_argument("--output", required=True, type=Path)
-    parser.add_argument("--efpga", type=Path, metavar="STREAM.hex",
-                        help="the stream of an eFPGA design, loaded before the workers wake")
-    parser.add_argument("--efpga-unload", type=Path, metavar="STREAM.unload.hex",
+    parser.add_argument("--efpga", action="append", default=[], metavar="STREAM.hex",
+                        help="the stream of an eFPGA design, loaded before the workers wake; "
+                             "once per fabric with several, - for none")
+    parser.add_argument("--efpga-unload", action="append", default=[], metavar="STREAM.unload.hex",
                         help="its unload stream, for a design a reset kept in the fabric")
     parser.add_argument("--efpga-div", type=int, metavar="N",
                         help="the fabric's clock for that design: one cycle in N (1 to 16)")
@@ -219,8 +244,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         if image_id in paths:
             parser.error(f"duplicate image ID {image_id}")
         paths[image_id] = Path(raw_path)
+    if len(args.efpga) != len(args.efpga_unload):
+        parser.error("--efpga and --efpga-unload go together, once per fabric")
+    if args.efpga_div is not None and len(args.efpga) != 1:
+        parser.error("--efpga-div sets the clock of the design of --efpga, on one fabric")
+    efpgas = [(k, Path(s), Path(u), args.efpga_div)
+              for k, (s, u) in enumerate(zip(args.efpga, args.efpga_unload)) if (s, u) != ("-", "-")]
     try:
-        pack(args.manifest, paths, args.output, args.efpga, args.efpga_unload, args.efpga_div)
+        pack(args.manifest, paths, args.output, efpgas=efpgas)
     except (OSError, KeyError, TypeError, ValueError, PackError) as exc:
         parser.error(str(exc))
     return 0

@@ -270,10 +270,13 @@ def check_soc_has_efpga(soc: Optional[Path], rep: Preflight) -> None:
     if soc is None:
         return
     import yaml
-    has = bool((yaml.safe_load(soc.read_text()).get("soc") or {}).get("efpga"))
+    efpga = (yaml.safe_load(soc.read_text()).get("soc") or {}).get("efpga")
+    has = bool(efpga)
     rep.checked.append(f"SoC: {soc.name} {'has' if has else 'has NO'} soc.efpga")
     if not has:
         rep.blocking.append(f"{soc.name} has no eFPGA (soc.efpga)")
+    elif isinstance(efpga, list) and len(efpga) > 1:
+        rep.blocking.append(f"{soc.name} has {len(efpga)} eFPGA fabrics; the physical flow takes one")
 
 
 def check_bundle(config_yaml: Optional[Path], repo_root: Path,

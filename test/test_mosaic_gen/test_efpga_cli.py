@@ -595,3 +595,107 @@ def test_a_relative_path_is_the_callers_and_a_default_the_repositorys(monkeypatc
     assert efpga.check_designs(["mine.v"], runner=r).ok
     assert r.calls[0][1]["extra_args"] == [str(tmp_path / "mine.v")]
     assert efpga.new_design("d").ok and (tmp_path / "d.v").is_file()
+
+
+# ── several fabrics (docs/design-notes/efpga_multi_fabric_design.md) ──
+
+MULTI = str(REPO_ROOT / "configs/mosaic_efpga_multi.yaml")
+IRQ_JOB, TASK_COUNT, MULTI_TEST = (str(REPO_ROOT / f"tb/efpga/{n}")
+                                   for n in ("irq_job.v", "task_count.v", "swap_test.c"))
+
+
+def test_run_takes_one_design_per_fabric():
+    r = _Runner()
+    assert efpga.run_design([IRQ_JOB, TASK_COUNT], config=MULTI, test=MULTI_TEST,
+                            more=[f"{TASK_COUNT}@0"], runner=r).ok
+    (flow, kw), = r.calls
+    assert flow == "tb-soc-fw"
+    assert kw["env"] == {"EFPGA_DESIGN": f"{IRQ_JOB} {TASK_COUNT}", "EFPGA_TEST": MULTI_TEST,
+                         "EFPGA_MORE": f"{TASK_COUNT}@0"}
+    r = _Runner()
+    assert efpga.run_design(["-", TASK_COUNT], config=MULTI, runner=r).ok
+    assert r.calls[0][1]["env"] == {"EFPGA_DESIGN": f"- {TASK_COUNT}"}
+
+
+@pytest.mark.parametrize("designs,kwargs,expect", [
+    ([IRQ_JOB, IRQ_JOB, IRQ_JOB], {}, "3 designs for 2 eFPGA fabrics"),
+    ([IRQ_JOB], {}, "1 design for 2 eFPGA fabrics"),
+    ([IRQ_JOB, IRQ_JOB], {"test": MULTI_TEST, "more": [f"{TASK_COUNT}@2"]},
+     f"--more {TASK_COUNT}@2: the SoC has fabrics 0 to 1"),
+    ([IRQ_JOB, IRQ_JOB], {"div": 2}, f"--div is for one fabric: {MULTI} has 2"),
+    ([IRQ_JOB, IRQ_JOB], {"delays": "/nonexistent"}, f"--delays is for one fabric: {MULTI} has 2"),
+    ([IRQ_JOB, IRQ_JOB], {"macro": "/nonexistent"}, f"--macro is for one fabric: {MULTI} has 2"),
+    ([IRQ_JOB, IRQ_JOB], {"layout": "/nonexistent"}, f"--layout is for one fabric: {MULTI} has 2"),
+    ([IRQ_JOB, IRQ_JOB], {}, None),
+])
+def test_several_fabrics_refuse_what_is_for_one(designs, kwargs, expect):
+    r = _Runner()
+    result = efpga.run_design(designs, config=MULTI, runner=r, **kwargs)
+    if expect is None:
+        assert result.ok and r.calls
+        return
+    assert not result.ok and not r.calls
+    assert any(expect in e for e in result.errors), result.errors
+
+
+def test_one_fabric_takes_more_at_0():
+    r = _Runner()
+    assert efpga.run_design(SHELL_REGS, config=DEMO, test=SHELL_TEST, more=[f"{TASK_COUNT}@0"],
+                            runner=r).ok
+    result = efpga.run_design(SHELL_REGS, config=DEMO, test=SHELL_TEST, more=[f"{TASK_COUNT}@1"],
+                              runner=_Runner())
+    assert not result.ok and f"--more {TASK_COUNT}@1: the SoC has fabrics 0 to 0" in result.errors
+
+
+def test_check_takes_the_fabric_by_index():
+    r = _Runner()
+    assert efpga.check_designs([SHELL_REGS], config=MULTI, fabric=1, runner=r).ok
+    preset = r.calls[0][1]["env"]["EFPGA_PRESET"]
+    assert preset.endswith(".csv") and "luts 96" in Path(preset).read_text()
+    r = _Runner()
+    assert efpga.check_designs([SHELL_REGS], config=MULTI, runner=r).ok
+    assert r.calls[0][1]["env"]["EFPGA_PRESET"] == "small"
+    for job in ("check_designs", "prove_designs"):
+        result = getattr(efpga, job)([SHELL_REGS], config=MULTI, fabric=2, runner=_Runner())
+        assert not result.ok and f"--fabric 2: {MULTI} has fabrics 0 to 1" in result.errors
+    result = efpga.check_designs([SHELL_REGS], preset="small", fabric=1, runner=_Runner())
+    assert not result.ok and "--fabric picks a fabric of --config" in result.errors
+
+
+def test_a_tag_shared_by_different_streams_is_refused():
+    from util.mosaic_gen.efpga_gen import shared_tags
+    a = {"tags": {"a": 0x1234}, "outputs": {"bitstream/a.unload.hex": "s1"}}
+    b = {"tags": {"b": 0x1234, "c": 7}, "outputs": {"bitstream/b.unload.hex": "s2",
+                                                     "bitstream/c.unload.hex": "s3"}}
+    same = {"tags": {"a": 0x1234}, "outputs": {"bitstream/a.unload.hex": "s1"}}
+    assert shared_tags([a, b]) == ["tag 0x1234: a.v on eFPGA 0 and b.v on eFPGA 1"]
+    assert shared_tags([a, same]) == []
+    assert shared_tags([a, None]) == []  # an empty fabric
+    script = (REPO_ROOT / "tb/tools.sh").read_text()
+    assert "shared_tags" in script
+
+
+def test_the_cli_takes_several_designs_and_a_fabric(monkeypatch):
+    import sys
+    import harness.__main__ as cli
+    calls = []
+
+    def record(name):
+        def job(*args, **kwargs):
+            calls.append((name, args, kwargs))
+            return SkillResult(ok=True, skill="efpga", summary="recorded", details={})
+        return job
+
+    for name in ("run_design", "check_designs", "prove_designs"):
+        monkeypatch.setattr(efpga, name, record(name))
+    for argv in (["efpga", "run", "a.v", "b.v", "--config", MULTI, "--more", "c.v@1", "--test", "t.c"],
+                 ["efpga", "check", "a.v", "--config", MULTI, "--fabric", "1"],
+                 ["efpga", "prove", "a.v", "--config", MULTI, "--fabric", "1"]):
+        monkeypatch.setattr(sys, "argv", ["mosaic", *argv])
+        try:
+            cli.main()
+        except SystemExit as e:
+            assert not e.code, argv
+    (run, args, kw), (check, _, ckw), (prove, _, pkw) = calls
+    assert run == "run_design" and args == (["a.v", "b.v"],) and kw["more"] == ["c.v@1"]
+    assert ckw["fabric"] == 1 and pkw["fabric"] == 1

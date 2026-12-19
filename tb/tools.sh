@@ -84,6 +84,52 @@ mosaic_need_riscv_tc() {
 # estimate of the design's clock: a guide, which the STA above confirms or not.
 # EFPGA_TIMING says, for the result line, how the design was timed, or that
 # it was not.
+# Several fabrics (a soc.efpga list, generated into efpga_0, efpga_1, ...):
+# EFPGA_DESIGN has a design per fabric, in order, - for none, and EFPGA_MORE
+# <design>@K is for fabric K. The designs of fabric K are compiled for it
+# into efpga_design_K. Nothing is timed (no EFPGA_MACRO, EFPGA_DELAYS or
+# EFPGA_DIV): every fabric runs at the reset clock. Two designs of different
+# fabrics with one tag and different unload streams are refused
+# (efpga_gen.shared_tags).
+mosaic_efpga_designs() {
+  local root="$1" log="$2" n k m compiled= designs
+  read -ra designs <<< "$EFPGA_DESIGN"
+  n=$(find "$root" -maxdepth 1 -name 'efpga_[0-9]*' -type d | wc -l)
+  [ -z "${EFPGA_MACRO:-}${EFPGA_DELAYS:-}${EFPGA_DIV:-}" ] \
+      || { echo "$MOSAIC_CFG has $n eFPGA fabrics: EFPGA_MACRO, EFPGA_DELAYS and EFPGA_DIV are for one"; return 1; }
+  [ "${#designs[@]}" -eq "$n" ] \
+      || { echo "EFPGA_DESIGN: ${#designs[@]} designs for $n eFPGA fabrics (- for none)"; return 1; }
+  for m in ${EFPGA_MORE:-}; do
+    [[ "${m##*@}" =~ ^[0-9]+$ ]] && [ "${m##*@}" -lt "$n" ] \
+        || { echo "EFPGA_MORE: $m: $MOSAIC_CFG has fabrics 0 to $((n - 1))"; return 1; }
+  done
+  for ((k = 0; k < n; k++)); do
+    local gen=(python3 util/mosaic_gen/efpga_gen.py --fabric "$root/efpga_$k" --out "$root/efpga_design_$k")
+    [ "${designs[k]}" = - ] || gen+=(--shell "${designs[k]}")
+    for m in ${EFPGA_MORE:-}; do [ "${m##*@}" != "$k" ] || gen+=(--shell "${m%@*}"); done
+    [ "${#gen[@]}" -gt 6 ] || continue
+    echo "###       compiling ${gen[*]:6} for eFPGA $k ..." | sed 's/--shell //g'
+    if command -v FABulous >/dev/null; then
+      "${gen[@]}"
+    else
+      nix develop "$REPO#efpga" --option warn-dirty false --command "${gen[@]}"
+    fi > "${log%.log}-$k.log" 2>&1 || { sed -n '/^ERROR: /,$p' "${log%.log}-$k.log" | head -n 20; echo "eFPGA compilation failed — see ${log%.log}-$k.log"; return 1; }
+    sed -n 's/^efpga_gen: \(.* logic cells.*\)$/###       \1/p' "${log%.log}-$k.log"
+    compiled+=" $k"
+  done
+  "$PY" -c 'import json, sys
+from pathlib import Path
+sys.path.insert(0, "util/mosaic_gen")
+from efpga_gen import shared_tags
+root, n, compiled = Path(sys.argv[1]), int(sys.argv[2]), sys.argv[3].split()
+found = shared_tags([json.loads((root / f"efpga_design_{k}" / "manifest.json").read_text())
+                     if str(k) in compiled else None for k in range(n)])
+print("".join(f"EFPGA_DESIGN: {f}: an unload written to the wrong fabric would pass its tag check; "
+              "change one design\n" for f in found), end="")
+sys.exit(1 if found else 0)' "$root" "$n" "$compiled" || return 1
+  EFPGA_TIMING="not timed (several fabrics, each at the reset clock, one cycle in 4)"
+}
+
 mosaic_efpga_design() {
   local root="$1" log="$2" name cfg period top sta window line div least rc errors
   name="$(basename "${EFPGA_DESIGN%.*}")"
@@ -91,7 +137,8 @@ mosaic_efpga_design() {
     [1-9]|1[0-6]) ;;
     *) echo "EFPGA_DIV=$EFPGA_DIV: the fabric's clock is one cycle in 1 to 16"; return 1 ;;
   esac
-  echo "###       compiling $EFPGA_DESIGN${EFPGA_MORE:+ $EFPGA_MORE} for the eFPGA ..."
+  if [ -d "$root/efpga_0" ]; then mosaic_efpga_designs "$root" "$log"; return; fi
+  echo "###       compiling $EFPGA_DESIGN${EFPGA_MORE:+ $(echo ${EFPGA_MORE//@0/})} for the eFPGA ..."
   [ -f "$root/efpga/manifest.json" ] || { echo "$MOSAIC_CFG has no eFPGA (soc.efpga)"; return 1; }
   if [ -n "${EFPGA_MACRO:-}${EFPGA_DELAYS:-}" ] && [ -f "$root/efpga_custom.csv" ]; then
     echo "$MOSAIC_CFG: a custom fabric has no hardened tiles yet, so no EFPGA_MACRO or EFPGA_DELAYS"
@@ -99,7 +146,11 @@ mosaic_efpga_design() {
   fi
   local gen=(python3 util/mosaic_gen/efpga_gen.py --fabric "$root/efpga" --out "$root/efpga_design"
              --shell "$EFPGA_DESIGN") more
-  for more in ${EFPGA_MORE:-}; do gen+=(--shell "$more"); done
+  for more in ${EFPGA_MORE:-}; do  # <design>@<fabric> (run_fw.sh)
+    [ "${more##*@}" = 0 ] || [ "$more" = "${more%@*}" ] \
+        || { echo "EFPGA_MORE: $more: $MOSAIC_CFG has one eFPGA, fabric 0"; return 1; }
+    gen+=(--shell "${more%@*}")
+  done
   [ -z "${EFPGA_DELAYS:-}" ] || gen+=(--timed "$EFPGA_DELAYS")
   if command -v FABulous >/dev/null; then
     "${gen[@]}"

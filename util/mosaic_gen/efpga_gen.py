@@ -1362,11 +1362,12 @@ def efpga_pads(efpga):
 
 def fabric_csv(efpga, out):
     """The fabric.csv of ``soc.efpga`` ``efpga``: configs/efpga/<preset>.csv,
-    or the one efpga_fabric.py writes for its counts, efpga_custom.csv next to
-    ``out``."""
+    or the one efpga_fabric.py writes for its counts, <out's name>_custom.csv
+    next to ``out`` (efpga_custom.csv; efpga_1_custom.csv for fabric 1 of a
+    list)."""
     if "preset" in efpga:
         return REPO / "configs" / "efpga" / f"{efpga['preset']}.csv"
-    csv = Path(out).resolve().parent / "efpga_custom.csv"
+    csv = Path(out).resolve().parent / f"{Path(out).name}_custom.csv"
     csv.parent.mkdir(parents=True, exist_ok=True)
     csv.write_text(efpga_fabric.fabric_of(efpga)[0])
     return csv
@@ -1403,6 +1404,73 @@ def soc_fabric(efpga, out):
     files.append(str(REPO / "hw" / "efpga" / "mosaic_efpga.sv"))
     (out / "soc.f").write_text("".join(f"{f}\n" for f in files))
     return manifest
+
+
+def soc_fabrics(efpgas, generated):
+    """The fabrics of a ``soc.efpga`` list for a generated SoC: one fabric in
+    ``generated``/efpga as soc_fabric makes it; several in efpga_<k>, merged
+    into efpga by merge_fabrics. Returns the manifest of each."""
+    generated = Path(generated)
+    if len(efpgas) == 1:
+        return [soc_fabric(efpgas[0], generated / "efpga")]
+    dirs = [generated / f"efpga_{k}" for k in range(len(efpgas))]
+    manifests = [soc_fabric(efpga, d) for efpga, d in zip(efpgas, dirs)]
+    merge_fabrics(dirs, generated / "efpga")
+    return manifests
+
+
+def shared_tags(manifests):
+    """The tags that designs of two fabrics share with different unload
+    streams, in words; manifests[k] is the compile_designs manifest of fabric
+    k, None for a fabric with no design. A tag is 16 bits of a hash of the
+    placement, and the wrapper takes an unload whose tag is that of the design
+    in its fabric: such an unload written to the other fabric would pass."""
+    seen, found = {}, []
+    for k, manifest in enumerate(manifests):
+        for design, tag in (manifest or {}).get("tags", {}).items():
+            sha = manifest["outputs"].get(f"bitstream/{design}.unload.hex")
+            for other, name, its in seen.get(tag, []):
+                if other != k and its != sha:
+                    found.append(f"tag 0x{tag:04x}: {name}.v on eFPGA {other} and {design}.v on eFPGA {k}")
+            seen.setdefault(tag, []).append((k, design, sha))
+    return found
+
+
+def merge_fabrics(dirs, out):
+    """``out``/soc.f and ``out``/efpga_inst.vh of the fabrics in ``dirs``,
+    fabric k in dirs[k], for one SoC. Each core module eFPGA is copied to
+    eFPGA_<k>.v as eFPGA_<k>; a module of the same name in two fabrics is
+    listed once if its file is the same text, and refused otherwise. The
+    instance of fabric k is in `if (FABRIC == k)`, which hw/efpga/mosaic_efpga.sv
+    reads."""
+    out = Path(out)
+    files, seen, insts = [], {}, []
+    for k, d in enumerate(map(Path, dirs)):
+        for f in map(Path, (d / "fabric.f").read_text().split()):
+            text = f.read_text()
+            if re.search(r"^\s*module\s+eFPGA\b", text, re.M):
+                core = d / f"eFPGA_{k}.v"
+                core.write_text(re.sub(r"^(\s*module\s+)eFPGA\b", rf"\g<1>eFPGA_{k}", text,
+                                       count=1, flags=re.M))
+                files.append(str(core))
+                continue
+            names = re.findall(r"^\s*module\s+(\w+)", text, re.M)
+            for n in names:
+                if n in seen and seen[n][0] != text:
+                    raise RuntimeError(f"module {n}: {seen[n][1]} and {d.name} define it "
+                                       f"differently ({seen[n][2]}, {f})")
+            if names and all(n in seen for n in names):
+                continue
+            seen.update({n: (text, d.name, f) for n in names})
+            files.append(str(f))
+        inst = re.sub(r"^eFPGA eFPGA_inst", f"eFPGA_{k} eFPGA_inst",
+                      (d / "efpga_inst.vh").read_text(), count=1, flags=re.M)
+        insts.append(f"if (FABRIC == {k}) begin : g_fabric{k}\n{inst}end\n")
+    out.mkdir(parents=True, exist_ok=True)
+    files.append(str(REPO / "hw" / "efpga" / "mosaic_efpga.sv"))
+    (out / "soc.f").write_text("".join(f"{f}\n" for f in files))
+    (out / "efpga_inst.vh").write_text(
+        "// efpga_gen.merge_fabrics: the core of fabric FABRIC of soc.efpga\n" + "".join(insts))
 
 
 def main():

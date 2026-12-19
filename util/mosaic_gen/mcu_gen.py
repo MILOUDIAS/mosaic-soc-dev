@@ -351,34 +351,47 @@ def main():
     )
 
     # MOSAIC eFPGA step: with soc.efpga the bundle carries the fabric of its
-    # preset, and the templates need its geometry.
-    efpga = kwargs["xheep"].get_extension("efpga") if args.mosaic_config else None
-    if efpga:
+    # preset, and the templates need its geometry. With a list, each fabric
+    # (docs/design-notes/efpga_multi_fabric_design.md).
+    efpgas = kwargs["xheep"].get_extension("efpgas") if args.mosaic_config else None
+    if efpgas:
         if not isolated:
             parser.error("soc.efpga needs the isolated MOSAIC output, not --legacy-in-place")
         import efpga_gen
 
-        efpga_out = generated_root / "efpga"
-        geometry = efpga_gen.soc_fabric(efpga, efpga_out)["geometry"]
-        fabric = efpga_gen.efpga_fabric.describe(efpga)
-        if efpga["pads"] != 2 * geometry["rows"]:  # configs/pad_cfg.py counted them
-            parser.error(f"soc.efpga {fabric}: {efpga['pads']} pads in its csv, "
-                         f"{geometry['rows']} rows in its fabric")
-        kwargs["xheep"].add_extension("efpga", {**efpga, **geometry})
-        sources = (efpga_out / "fabric.f").read_text().split()
-        custom = [generated_root / "efpga_custom.csv"] if "preset" not in efpga else []
-        for output in [*custom, efpga_out / "soc.f", efpga_out / "efpga_inst.vh",
-                       efpga_out / "manifest.json", *map(pathlib.Path, sources)]:
-            generated_records.append(
-                {
-                    "logical_path": str(output.relative_to(generated_root)),
-                    "path": str(output.resolve()),
-                    "generator": "efpga_gen",
-                }
-            )
-        print(f"{Colors.GREEN}[MCU-GEN]{Colors.RESET} eFPGA fabric ({fabric}) ready"
-              + ("" if "preset" in efpga
-                 else f": {efpga_gen.efpga_fabric.summary(efpga_gen.efpga_fabric.fabric_of(efpga)[1])}"))
+        manifests = efpga_gen.soc_fabrics(efpgas, generated_root)
+        several = len(efpgas) > 1
+        for k, (efpga, manifest) in enumerate(zip(efpgas, manifests)):
+            efpga_out = generated_root / (f"efpga_{k}" if several else "efpga")
+            geometry = manifest["geometry"]
+            fabric = efpga_gen.efpga_fabric.describe(efpga)
+            if efpga["pads"] != 2 * geometry["rows"]:  # configs/pad_cfg.py counted them
+                parser.error(f"soc.efpga {fabric}: {efpga['pads']} pads in its csv, "
+                             f"{geometry['rows']} rows in its fabric")
+            efpgas[k] = {**efpga, **geometry}
+            sources = (efpga_out / "fabric.f").read_text().split()
+            custom = ([generated_root / f"{efpga_out.name}_custom.csv"]
+                      if "preset" not in efpga else [])
+            core = [efpga_out / f"eFPGA_{k}.v"] if several else [efpga_out / "soc.f"]
+            for output in [*custom, *core, efpga_out / "efpga_inst.vh",
+                           efpga_out / "manifest.json", *map(pathlib.Path, sources)]:
+                generated_records.append(
+                    {
+                        "logical_path": str(output.relative_to(generated_root)),
+                        "path": str(output.resolve()),
+                        "generator": "efpga_gen",
+                    }
+                )
+            print(f"{Colors.GREEN}[MCU-GEN]{Colors.RESET} eFPGA fabric{f' {k}' if several else ''}"
+                  f" ({fabric}) ready"
+                  + ("" if "preset" in efpga
+                     else f": {efpga_gen.efpga_fabric.summary(efpga_gen.efpga_fabric.fabric_of(efpga)[1])}"))
+        if several:  # merge_fabrics
+            for output in (generated_root / "efpga" / "soc.f", generated_root / "efpga" / "efpga_inst.vh"):
+                generated_records.append({"logical_path": str(output.relative_to(generated_root)),
+                                          "path": str(output.resolve()), "generator": "efpga_gen"})
+        kwargs["xheep"].add_extension("efpgas", efpgas)
+        kwargs["xheep"].add_extension("efpga", efpgas[0])
 
     def output_for_template(tpl_path):
         tpl_path = pathlib.Path(tpl_path).resolve()

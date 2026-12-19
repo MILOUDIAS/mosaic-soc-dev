@@ -22,9 +22,12 @@
 #include "mosaic_legacy_config.h"
 #endif
 
-/* The worker slots of the TDU: the harts, then the eFPGA's (soc.efpga). */
+/* The worker slots of the TDU: the harts, then one per eFPGA fabric (soc.efpga). */
 #ifdef MOSAIC_EFPGA_TDU_SLOT
-#define TDU_SLOTS (MOSAIC_EFPGA_TDU_SLOT + 1u)
+#ifndef MOSAIC_EFPGA_COUNT
+#define MOSAIC_EFPGA_COUNT 1u  /* the header names the count only for several */
+#endif
+#define TDU_SLOTS (MOSAIC_EFPGA_TDU_SLOT + MOSAIC_EFPGA_COUNT)
 #else
 #define TDU_SLOTS MOSAIC_NUM_HARTS
 #endif

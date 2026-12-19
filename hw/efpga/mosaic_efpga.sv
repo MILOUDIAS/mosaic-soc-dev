@@ -122,7 +122,10 @@ module mosaic_efpga #(
     parameter int unsigned MFPC = 20,  // frames, that is strobe lines, per column
     parameter int unsigned BUS_TIMEOUT = 256,  // fabric clocks a user design has to answer
     parameter int unsigned LOAD_TIMEOUT = 65536,  // cycles between two bitstream words
-    parameter int unsigned FABRIC_DIV = 4  // cycles per clock of the fabric, out of reset
+    parameter int unsigned FABRIC_DIV = 4,  // cycles per clock of the fabric, out of reset
+    // Which fabric of a soc.efpga list this is: only the efpga_inst.vh that
+    // efpga_gen.merge_fabrics writes for several fabrics reads it.
+    parameter int unsigned FABRIC = 0
 ) (
     input logic clk_i,
     input logic rst_ni,

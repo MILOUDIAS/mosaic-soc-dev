@@ -81,6 +81,9 @@ STEPS=(
   "efpga_custom_soc|^### RESULT: EXIT SUCCESS.* with mem_regs.v in its eFPGA, checked by mem_regs_test.c, warm reboots: 0 |MOSAIC_CFG=configs/mosaic_efpga_custom.yaml EFPGA_DESIGN=tb/efpga/mac_regs.v EFPGA_TEST=tb/efpga/mac_regs_test.c tb/mosaic_soc/run_fw.sh && MOSAIC_CFG=configs/mosaic_efpga_custom.yaml EFPGA_DESIGN=tb/efpga/mem_regs.v EFPGA_TEST=tb/efpga/mem_regs_test.c tb/mosaic_soc/run_fw.sh"
   "efpga_task|^### RESULT: EXIT SUCCESS.* with task_count.v in its eFPGA, checked by task_count_test.c, warm reboots: 0 |MOSAIC_CFG=configs/mosaic_efpga_demo.yaml EFPGA_DESIGN=tb/efpga/task_count.v EFPGA_TEST=tb/efpga/task_count_test.c tb/mosaic_soc/run_fw.sh"
   "efpga_irq|^### RESULT: EXIT SUCCESS.* with irq_job.v in its eFPGA, checked by irq_job_test.c, warm reboots: 0 |MOSAIC_CFG=configs/mosaic_efpga_demo.yaml EFPGA_DESIGN=tb/efpga/irq_job.v EFPGA_TEST=tb/efpga/irq_job_test.c tb/mosaic_soc/run_fw.sh"
+  "efpga_multi|^### RESULT: EXIT SUCCESS.* with irq_job.v in eFPGA 0 and irq_job.v in eFPGA 1 .*checked by multi_test.c, warm reboots: 0 |MOSAIC_CFG=configs/mosaic_efpga_multi.yaml EFPGA_DESIGN='tb/efpga/irq_job.v tb/efpga/irq_job.v' EFPGA_MORE='tb/efpga/task_count.v@0 tb/efpga/task_count.v@1' EFPGA_TEST=tb/efpga/multi_test.c tb/mosaic_soc/run_fw.sh"
+  "efpga_multi_log|^### RESULT: EXIT SUCCESS.* with irq_job.v in eFPGA 0 and irq_job.v in eFPGA 1 .*checked by multi_test.c, warm reboots: 0 |MOSAIC_CFG=configs/mosaic_efpga_multi_log.yaml EFPGA_DESIGN='tb/efpga/irq_job.v tb/efpga/irq_job.v' EFPGA_MORE='tb/efpga/task_count.v@0 tb/efpga/task_count.v@1' EFPGA_TEST=tb/efpga/multi_test.c tb/mosaic_soc/run_fw.sh"
+  "efpga_multi_floonoc|^### RESULT: EXIT SUCCESS.* with irq_job.v in eFPGA 0 and irq_job.v in eFPGA 1 .*checked by multi_test.c, warm reboots: 0 |MOSAIC_CFG=configs/mosaic_efpga_multi_floonoc.yaml EFPGA_DESIGN='tb/efpga/irq_job.v tb/efpga/irq_job.v' EFPGA_MORE='tb/efpga/task_count.v@0 tb/efpga/task_count.v@1' EFPGA_TEST=tb/efpga/multi_test.c tb/mosaic_soc/run_fw.sh"
   "efpga_blocka|^### RESULT: EXIT SUCCESS.*, shell_regs.v loaded in the eFPGA and checked |MOSAIC_CFG=configs/mosaic_block_efpga.yaml EFPGA_DESIGN=tb/efpga/shell_regs.v tb/mosaic_soc/run_generic.sh"
   "efpga_synth|^SYNTH PASS preset=small |flow/librelane/scripts/efpga_synth.sh small"
   "efpga_netlist|^TB PASS netlist=small |tb/efpga/run_netlist.sh"
@@ -148,7 +151,11 @@ STEPS=(
 # mac_regs's multiplier takes 44 minutes and the default EQUIV_TIMEOUT is too
 # short (2026-12-11). efpga_custom_soc boots the SoC of that configuration with
 # each of those two in its fabric.
-OPT_IN="efpga_netlist|efpga_netlist_medium|efpga_diff_netlist|efpga_block|efpga_block_soc|efpga_chip|efpga_timed|efpga_delays|efpga_custom_nine|efpga_custom_soc"
+# efpga_multi boots two fabrics, small and that custom one, and checks that
+# each works alone (docs/design-notes/efpga_multi_fabric_design.md): the
+# custom fabric simulates at 13 us/s, so it takes 2.7 hours (2026-12-19);
+# efpga_multi_log and efpga_multi_floonoc run it on the LOG and FlooNoC buses.
+OPT_IN="efpga_netlist|efpga_netlist_medium|efpga_diff_netlist|efpga_block|efpga_block_soc|efpga_chip|efpga_timed|efpga_delays|efpga_custom_nine|efpga_custom_soc|efpga_multi|efpga_multi_log|efpga_multi_floonoc"
 opt_in() { printf '%s' "$1" | grep -qxE "$OPT_IN" && ! printf '%s' "$1" | grep -qxE "${ONLY:-^$}"; }
 
 if [ "$LIST_ONLY" = 1 ]; then

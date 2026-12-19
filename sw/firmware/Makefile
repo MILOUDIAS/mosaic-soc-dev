@@ -140,7 +140,12 @@ endif
 # designs for the same fabric, which the check loads itself: it includes
 # efpga_designs.h, whose arrays efpga_<design> and efpga_<design>_unload hold
 # the two streams of each, and of the design of EFPGA_STREAM, in TITAN's image.
-EFPGA_UNLOAD ?= $(if $(EFPGA_STREAM),$(EFPGA_STREAM:.hex=.unload.hex))
+# Several fabrics (a soc.efpga list): EFPGA_STREAM has a stream per fabric, in
+# order, - for a fabric left empty, and EFPGA_DIV is refused; <stream>@K in
+# EFPGA_MORE is for fabric K (0 without @), and the arrays of fabric K > 0 are
+# efpga<K>_<design>.
+EFPGA_UNLOAD ?= $(foreach s,$(EFPGA_STREAM),$(if $(filter -,$(s)),-,$(s:.hex=.unload.hex)))
+EFPGA_FILES = $(filter-out -,$(EFPGA_STREAM)) $(foreach m,$(EFPGA_MORE),$(firstword $(subst @, ,$(m))))
 EFPGA_STAMP = $(BUILD)/efpga_streams
 ifneq ($(strip $(EFPGA_TEST)),)
 TITAN_OBJ += $(BUILD)/efpga_test.o
@@ -189,11 +194,13 @@ $(BUILD)/efpga_test.o: $(EFPGA_TEST) $(BUILD)/efpga_designs.h $(EFPGA_STAMP) | $
 	$(CC) $(CFLAGS) $(TITAN_ARCH) $(if $(EFPGA_DIV),-DMOSAIC_EFPGA_DIV=$(EFPGA_DIV)) \
 	    -I$(ROOT)/sw/firmware/common -I$(BUILD) -c $< -o $@
 
-$(BUILD)/efpga_designs.h: $(EFPGA_STREAM) $(EFPGA_MORE) $(EFPGA_STAMP) | $(BUILD)
+$(BUILD)/efpga_designs.h: $(EFPGA_FILES) $(EFPGA_STAMP) | $(BUILD)
 	@echo "  GEN   $@"
-	@{ echo '#include <stdint.h>'; \
-	   for s in $(EFPGA_STREAM) $(EFPGA_MORE); do for f in $$s $${s%.hex}.unload.hex; do \
-	     echo "static const uint32_t efpga_$$(basename $${f%.hex} | tr . _)[] = {"; \
+	@{ echo '#include <stdint.h>'; k=0; \
+	   { for s in $(EFPGA_STREAM); do [ "$$s" = - ] || echo "$$s@$$k"; k=$$((k+1)); done; \
+	     for m in $(EFPGA_MORE); do case $$m in *@*) echo "$$m";; *) echo "$$m@0";; esac; done; } | \
+	   while IFS=@ read -r s k; do for f in $$s $${s%.hex}.unload.hex; do \
+	     echo "static const uint32_t efpga$${k#0}_$$(basename $${f%.hex} | tr . _)[] = {"; \
 	     sed 's/^/    0x/; s/$$/u,/' $$f; echo '};'; \
 	   done; done; } > $@
 
@@ -271,15 +278,15 @@ $(EFPGA_STAMP): FORCE | $(BUILD)
 FORCE:
 
 $(FLASH_BIN): $(TITAN_BIN) $(ATLAS_BIN) $(NANO_BIN) $(MOSAIC_GENERATED_ROOT)/sw/boot_images.json \
-		$(EFPGA_STREAM) $(EFPGA_UNLOAD) $(EFPGA_STAMP)
+		$(filter-out -,$(EFPGA_STREAM) $(EFPGA_UNLOAD)) $(EFPGA_STAMP)
 	@echo "  PACK  $@"
 	$(PYTHON) $(ROOT)/util/mosaic_gen/pack_flash.py \
 		--manifest $(MOSAIC_GENERATED_ROOT)/sw/boot_images.json \
 		--image $(TITAN_IMAGE)=$(TITAN_BIN) \
 		--image $(ATLAS_IMAGE)=$(ATLAS_BIN) \
 		--image $(NANO_IMAGE)=$(NANO_BIN) \
-		$(if $(EFPGA_STREAM),--efpga $(EFPGA_STREAM) --efpga-unload $(EFPGA_UNLOAD) \
-		    $(if $(EFPGA_DIV),--efpga-div $(EFPGA_DIV))) --output $@
+		$(foreach s,$(EFPGA_STREAM),--efpga $(s)) $(foreach u,$(EFPGA_UNLOAD),--efpga-unload $(u)) \
+		$(if $(EFPGA_STREAM),$(if $(EFPGA_DIV),--efpga-div $(EFPGA_DIV))) --output $@
 
 $(FLASH_HEX) $(FLASH_JSON): $(FLASH_BIN)
 	@test -f $@

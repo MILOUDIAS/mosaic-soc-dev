@@ -98,7 +98,7 @@ def config(xheep: XHeep) -> PadRing:
     # gpio_k, and pad_control gives it to the fabric only on request. Out of
     # reset each of those pads is its main pin's, so a pad no design binds
     # stays released.
-    efpga_pads = (xheep.get_extension("efpga") or {}).get("pads", 0)
+    efpga_pads = sum(f["pads"] for f in xheep.get_extension("efpgas") or [])  # all fabrics
     for k in range(efpga_pads):
         digital_pins.append(Inout(f"efpga_pad_{k}"))
 

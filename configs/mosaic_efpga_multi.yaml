@@ -1,0 +1,58 @@
+# Copyright 2026 MOSAIC-SoC contributors
+# SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
+#
+# mosaic_efpga_multi.yaml — the wake demonstration with two eFPGA fabrics.
+#
+# The SoC of mosaic_efpga_demo.yaml with `efpga` a list
+# (docs/design-notes/efpga_multi_fabric_design.md): fabric 0 is
+# configs/efpga/small.csv, fabric 1 the custom fabric of
+# mosaic_efpga_custom.yaml. Fabric k has its registers at 0x200C0000 + k*0x1000,
+# its user window at 0x50000000 + k*0x1000, PLIC source 52 + k and the TDU slot
+# after fabric k-1's. The sweep step efpga_multi runs both at once.
+
+soc:
+  name: mosaic_efpga_multi
+  pdk: gf180mcu
+
+  cores:
+    - ip: cv32e20         # TITAN — orchestrator; boots from the boot ROM (hart 0)
+      isa: rv32emc
+      count: 1
+      role: titan
+
+    - ip: fazyrv          # ATLAS worker (hart 1) — boots dormant, woken by the TDU
+      isa: rv32i
+      chunksize: 8
+      count: 1
+      role: atlas
+      boot_addr: 0x1000
+
+    - ip: serv            # NANO worker (hart 2) — boots dormant, woken by the TDU
+      isa: rv32i
+      count: 1
+      role: nano
+      boot_addr: 0x2000
+
+  memory:
+    sram_kb: 32
+    boot_rom_kb: 2
+
+  dma: idma
+
+  bus: obi
+
+  scheduler:
+    tdu: true
+    mode: dynamic
+
+  peripherals:
+    - uart
+    - gpio
+    - timer
+    - spi
+
+  efpga:
+    - preset: small
+    - luts: 96
+      dsps: 4
+      regfiles: 4

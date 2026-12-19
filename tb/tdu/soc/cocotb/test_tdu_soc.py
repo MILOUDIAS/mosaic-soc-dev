@@ -32,6 +32,7 @@ PARK_REQ = TDU_BASE + 0x60
 
 SCHED_DYNAMIC = 1
 HW_SLOT = 6  # NUM_HARTS - 1 of tdu_soc_tb_top
+HW_SLOT0 = HW_SLOT - 1  # the bench has two hardware pops (NUM_HW_POP = 2): slots 5 and 6
 
 
 def task_desc(task_id, core_hint=0, prio=0):
@@ -69,24 +70,27 @@ async def reg_read(dut, addr):
     return val
 
 
-async def hw_pop(dut, bus_pop=False):
-    """One request of the hardware pop: (grant, data) as seen before the edge
-    that takes it, and with bus_pop, what a TASK_POP read of the same cycle
-    returned."""
+async def hw_pop(dut, bus_pop=False, port=1, req=None):
+    """One request of hardware pop `port` (of `req`, a mask of the ports that
+    request, by default only `port`): (grant, data) of `port` as seen before
+    the edge that takes it, with bus_pop what a TASK_POP read of the same
+    cycle returned, and (grant, data) of every port."""
     await FallingEdge(dut.clk_i)
-    dut.hw_pop_req_i.value = 1
+    dut.hw_pop_req_i.value = (1 << port) if req is None else req
     if bus_pop:
         dut.reg_addr_i.value = TASK_POP
         dut.reg_write_i.value = 0
         dut.reg_valid_i.value = 1
     await Timer(1, "ns")
-    gnt, data = int(dut.hw_pop_gnt_o.value), int(dut.hw_pop_data_o.value)
+    gnts, datas = int(dut.hw_pop_gnt_o.value), int(dut.hw_pop_data_o.value)
+    every = [((gnts >> p) & 1, (datas >> (32 * p)) & 0xFFFFFFFF) for p in range(2)]
+    gnt, data = every[port]
     read = int(dut.reg_rdata_o.value)
     await RisingEdge(dut.clk_i)
     dut.hw_pop_req_i.value = 0
     dut.reg_valid_i.value = 0
     await RisingEdge(dut.clk_i)
-    return gnt, data, read
+    return gnt, data, read, every
 
 
 @cocotb.test()
@@ -188,25 +192,25 @@ async def tdu_soc_level(dut):
 
     hart = task_desc(0xD4, 1)
     await reg_write(dut, TASK_PUSH, hart)
-    gnt, data, _ = await hw_pop(dut)
+    gnt, data, *_ = await hw_pop(dut)
     check((gnt, data) == (1, 0), f"hw pop of a hart's head: got ({gnt}, 0x{data:x})")
     check((await reg_read(dut, TASK_STATUS)) & 0x1F == 1, "a hart's head was taken by the hw pop")
     check(await reg_read(dut, TASK_POP) == hart, "the hart's head did not stay for the hart")
     # 7) A head meant for the slot: taken.
     own = task_desc(0xE5, HW_SLOT)
     await reg_write(dut, TASK_PUSH, own)
-    gnt, data, _ = await hw_pop(dut)
+    gnt, data, *_ = await hw_pop(dut)
     check((gnt, data) == (1, own), f"hw pop of its own head: got ({gnt}, 0x{data:x})")
     check((await reg_read(dut, TASK_STATUS)) & 0x1F == 0x10, "the slot's head was not taken")
     # 8) A TASK_POP read in the same cycle goes first: one descriptor taken.
     first, second = task_desc(0xF6, HW_SLOT), task_desc(0xF7, HW_SLOT)
     await reg_write(dut, TASK_PUSH, first)
     await reg_write(dut, TASK_PUSH, second)
-    gnt, data, read = await hw_pop(dut, bus_pop=True)
+    gnt, data, read, _ = await hw_pop(dut, bus_pop=True)
     check((gnt, data, read) == (0, 0, first),
           f"hw pop beside a TASK_POP read: got ({gnt}, 0x{data:x}, 0x{read:x})")
     check((await reg_read(dut, TASK_STATUS)) & 0x1F == 1, "two descriptors taken in one cycle")
-    gnt, data, _ = await hw_pop(dut)
+    gnt, data, *_ = await hw_pop(dut)
     check((gnt, data) == (1, second), f"hw pop after the read: got ({gnt}, 0x{data:x})")
     # 9) An empty queue whose next entry still holds a head for the slot:
     # granted, 0, and the queue stays empty.
@@ -214,9 +218,25 @@ async def tdu_soc_level(dut):
         await reg_write(dut, TASK_PUSH, task_desc(0x100 + i, HW_SLOT))
     for _ in range(8):
         await reg_read(dut, TASK_POP)
-    gnt, data, _ = await hw_pop(dut)
+    gnt, data, *_ = await hw_pop(dut)
     check((gnt, data) == (1, 0), f"hw pop of an empty queue: got ({gnt}, 0x{data:x})")
     check((await reg_read(dut, TASK_STATUS)) & 0x1F == 0x10, "an empty queue was popped")
+
+    # 10) Two hardware pops, one per eFPGA fabric: port i takes only a head
+    # for slot NUM_HARTS - 2 + i; the other port is granted 0.
+    mine = task_desc(0x1A0, HW_SLOT0)
+    await reg_write(dut, TASK_PUSH, mine)
+    gnt, data, *_ = await hw_pop(dut, port=1)
+    check((gnt, data) == (1, 0), f"port 1 of slot 5's head: got ({gnt}, 0x{data:x})")
+    check((await reg_read(dut, TASK_STATUS)) & 0x1F == 1, "port 1 took slot 5's head")
+    gnt, data, *_ = await hw_pop(dut, port=0)
+    check((gnt, data) == (1, mine), f"port 0 of its own head: got ({gnt}, 0x{data:x})")
+    check((await reg_read(dut, TASK_STATUS)) & 0x1F == 0x10, "port 0 did not take slot 5's head")
+    theirs = task_desc(0x1B0, HW_SLOT)
+    await reg_write(dut, TASK_PUSH, theirs)
+    *_, every = await hw_pop(dut, port=0, req=0b11)
+    check(every == [(1, 0), (1, theirs)], f"both ports in one cycle: got {every}")
+    check((await reg_read(dut, TASK_STATUS)) & 0x1F == 0x10, "slot 6's head not taken once")
 
     dut._log.info(f"=== TDU SoC-level test: {fails} failure(s) ===")
     assert fails == 0, f"{fails} SoC-level TDU check(s) failed"

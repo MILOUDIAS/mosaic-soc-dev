@@ -14,7 +14,8 @@
 
 module tdu_soc_tb_top #(
     parameter bit TAP_SUBTRACT_BASE = 1'b1,
-    parameter int unsigned NUM_HARTS = 7
+    parameter int unsigned NUM_HARTS = 7,
+    parameter int unsigned NUM_HW_POP = 2  // two eFPGA fabrics: slots 5 and 6
 ) (
     input  logic                                      clk_i,
     input  logic                                      rst_ni,
@@ -31,9 +32,9 @@ module tdu_soc_tb_top #(
     output logic [NUM_HARTS-1:0] core_park_o,
     output logic                                      tdu_irq_o,
     // the pop of a worker that is not a hart, on the last slot (the eFPGA's)
-    input  logic                                      hw_pop_req_i,
-    output logic                                      hw_pop_gnt_o,
-    output logic [                              31:0] hw_pop_data_o
+    input  logic [                    NUM_HW_POP-1:0] hw_pop_req_i,
+    output logic [                    NUM_HW_POP-1:0] hw_pop_gnt_o,
+    output logic [                 32*NUM_HW_POP-1:0] hw_pop_data_o
 );
   // Keep this integration test independent of whichever configuration last
   // rendered mosaic_soc_pkg.sv into the source tree.
@@ -73,7 +74,8 @@ module tdu_soc_tb_top #(
   assign core_running = ~core_sleep_i;
 
   tdu #(
-      .NUM_HARTS(NUM_HARTS)
+      .NUM_HARTS (NUM_HARTS),
+      .NUM_HW_POP(NUM_HW_POP)
   ) tdu_i (
       .clk_i,
       .rst_ni,

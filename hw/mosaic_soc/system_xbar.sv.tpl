@@ -9,7 +9,8 @@
     # The slaves of the non-memory tier (LOG, FlooNoC), in the order of their
     # NONMEM_*_IDX in mosaic_soc_pkg; the eFPGA's user window with soc.efpga.
     nonmem_slaves = ("ERROR", "DEBUG", "AO_PERIPHERAL", "PERIPHERAL", "FLASH_MEM") + (
-        ("EFPGA_WIN",) if xheep.get_extension("efpga") else ())
+        ("EFPGA_WIN",) if xheep.get_extension("efpga") else ()) + tuple(
+        f'{f["name"].upper()}_WIN' for f in (xheep.get_extension("efpgas") or [])[1:])
     if is_log:
         _opts = xheep.get_extension("bus_opts") or {}
         log_topo = {"lic": "LIC", "bfly2": "BFLY2", "bfly4": "BFLY4"}[

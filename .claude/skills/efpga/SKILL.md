@@ -29,6 +29,12 @@ passes only on each runner's verdict line, never on an exit code.
 # `harden` refuse it. Preview the grid of a configuration's counts:
 #   python3 util/mosaic_gen/efpga_fabric.py my_soc.yaml build/my_fabric.csv
 ./mosaic efpga check my_design.v --config configs/mosaic_efpga_custom.yaml
+# Several fabrics (soc.efpga a list; docs/efpga.md, "Several fabrics"): check
+# and prove take one with --fabric K; run takes one design per fabric, in
+# order, - for none, and --more DESIGN@K, and refuses --macro, --delays and
+# --div. With the custom fabric of mosaic_efpga_multi.yaml a run takes ~3 h.
+./mosaic efpga check my_design.v --config configs/mosaic_efpga_multi.yaml --fabric 1
+./mosaic efpga run a.v b.v --config configs/mosaic_efpga_multi.yaml --more c.v@1 --test my_test.c
 
 # The same proved: equal to its RTL on the fabric for every input in every
 # cycle, not for 2000 random ones (Yosys, ABC's pdr and dprove). Minutes.

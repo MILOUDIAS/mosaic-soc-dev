@@ -38,6 +38,12 @@ static uint32_t crc32_bytes(const volatile uint8_t *data, uint32_t size) {
 
 uint32_t mosaic_cold_boot_load_workers(uint32_t *efpga_failure) {
     *efpga_failure = 0u;
+#ifdef MOSAIC_EFPGA_BASE
+    /* The fabrics whose unload, clock or stream was refused: none of them is
+     * loaded after that, and *efpga_failure keeps the first refusal, with the
+     * fabric in bits [15:12] (a soc.efpga list). */
+    uint32_t refused = 0u;
+#endif
     const volatile deploy_header_t *header =
         (const volatile deploy_header_t *)(uintptr_t)MOSAIC_FLASH_BASE;
     if (header->magic != MOSAIC_DEPLOYMENT_MAGIC) return 0xCB000001u;
@@ -69,12 +75,16 @@ uint32_t mosaic_cold_boot_load_workers(uint32_t *efpga_failure) {
         const uint32_t flash_offset = entries[index].flash_offset;
         const uint32_t expected_crc32 = entries[index].crc32;
 #ifdef MOSAIC_EFPGA_BASE
+        /* Fabric k of a soc.efpga list: its registers are k strides on. */
+        const uint32_t fabric = (destination_address - MOSAIC_EFPGA_BASE) / MOSAIC_EFPGA_STRIDE;
+        const uint32_t registers = MOSAIC_EFPGA_BASE + fabric * MOSAIC_EFPGA_STRIDE;
         if (kind == MOSAIC_DEPLOY_EFPGA_CLKDIV) {
             /* The fabric's clock that the design was timed at (pack_flash.py
              * --efpga-div), written before its stream: a reset sets it back,
              * and a write while connected is dropped. Read back, since a
              * design must not run at a clock it was not timed at. */
-            if (destination_address != MOSAIC_EFPGA_BASE + MOSAIC_EFPGA_CLKDIV || size != 4u ||
+            if (fabric >= MOSAIC_EFPGA_COUNT ||
+                destination_address != registers + MOSAIC_EFPGA_CLKDIV || size != 4u ||
                 (flash_offset & 3u) != 0u || flash_offset > MOSAIC_FLASH_SIZE - 4u) {
                 return 0xCB001000u | index;
             }
@@ -82,15 +92,18 @@ uint32_t mosaic_cold_boot_load_workers(uint32_t *efpga_failure) {
                 (MOSAIC_FLASH_BASE + flash_offset);
             const uint32_t clkdiv = *(const volatile uint32_t *)word;
             if (crc32_bytes(word, 4u) != expected_crc32 || clkdiv > 15u) return 0xCB001000u | index;
-            *mosaic_efpga_reg(MOSAIC_EFPGA_CLKDIV) = clkdiv;
-            const uint32_t read = *mosaic_efpga_reg(MOSAIC_EFPGA_CLKDIV);
-            if (read != clkdiv && *efpga_failure == 0u) {
-                *efpga_failure = 0x80000000u | MOSAIC_EFPGA_CLKDIV_REFUSED | read;
+            *mosaic_efpga_reg_at(fabric, MOSAIC_EFPGA_CLKDIV) = clkdiv;
+            const uint32_t read = *mosaic_efpga_reg_at(fabric, MOSAIC_EFPGA_CLKDIV);
+            if (read != clkdiv) {
+                refused |= 1u << fabric;
+                if (*efpga_failure == 0u) {
+                    *efpga_failure = 0x80000000u | MOSAIC_EFPGA_CLKDIV_REFUSED | (fabric << 12) | read;
+                }
             }
             continue;
         }
         if (kind == MOSAIC_DEPLOY_EFPGA || kind == MOSAIC_DEPLOY_EFPGA_UNLOAD) {
-            if (destination_address != MOSAIC_EFPGA_BASE || size == 0u ||
+            if (fabric >= MOSAIC_EFPGA_COUNT || destination_address != registers || size == 0u ||
                 ((size | flash_offset) & 3u) != 0u || flash_offset >= MOSAIC_FLASH_SIZE ||
                 size > MOSAIC_FLASH_SIZE - flash_offset) {
                 return 0xCB001000u | index;
@@ -103,16 +116,24 @@ uint32_t mosaic_cold_boot_load_workers(uint32_t *efpga_failure) {
             if (kind == MOSAIC_DEPLOY_EFPGA_UNLOAD) {
                 /* After a reset that kept power the fabric still holds the
                  * design that ran, and the loader takes only its unload. */
-                if (*mosaic_efpga_reg(MOSAIC_EFPGA_TAG) != 0u) {
-                    const uint32_t status = mosaic_efpga_load(words, size >> 2);
-                    if (!MOSAIC_EFPGA_EMPTY(status)) *efpga_failure = status | 0x80000000u;
+                if (*mosaic_efpga_reg_at(fabric, MOSAIC_EFPGA_TAG) != 0u) {
+                    const uint32_t status = mosaic_efpga_load_at(fabric, words, size >> 2);
+                    if (!MOSAIC_EFPGA_EMPTY(status)) {
+                        refused |= 1u << fabric;
+                        if (*efpga_failure == 0u) {
+                            *efpga_failure = status | 0x80000000u | (fabric << 12);
+                        }
+                    }
                 }
-            } else if (*efpga_failure == 0u) {
-                const uint32_t status = mosaic_efpga_load(words, size >> 2);
+            } else if ((refused & (1u << fabric)) == 0u) {
+                const uint32_t status = mosaic_efpga_load_at(fabric, words, size >> 2);
                 if (MOSAIC_EFPGA_LOADED(status)) {
-                    mosaic_efpga_connect();
+                    mosaic_efpga_connect_at(fabric);
                 } else {
-                    *efpga_failure = status | 0x80000000u;
+                    refused |= 1u << fabric;
+                    if (*efpga_failure == 0u) {
+                        *efpga_failure = status | 0x80000000u | (fabric << 12);
+                    }
                 }
             }
             continue;
