@@ -105,7 +105,7 @@ tasks through the TDU. The configuration key `soc.efpga` puts it in the SoC:
 | Block A's SoC with the fabric, its RTL test, and the same hardening, timing and bench with the macro in it | `configs/mosaic_block_efpga.yaml`, `flow/librelane/experimental/mosaic_block_efpga.sv`; `EFPGA_DESIGN` of `tb/mosaic_soc/run_generic.sh`; `efpga_block.sh` with a SoC configuration, `gen_filelist.py --efpga-macro`; `tb/efpga/run_soc_block.sh`, `tb_efpga_soc.sv` |
 | The same SoC with its own GF180MCU pad ring and a wafer.space 1x1 slot | `flow/librelane/experimental/mosaic_chip_efpga.sv`, `chip.sdc`, `pdn_chip.tcl`; `flow/librelane/slots/slot_1x1_efpga.yaml`; `EFPGA_CHIP` of `efpga_block.sh`; pad models in `tb/efpga/gf180_pads.sv` |
 | One command for the eFPGA's jobs, and its checks | `./mosaic efpga new`, `check`, `prove`, `run`, `macro`, `harden` (`harness/skills/efpga.py`); `./mosaic flow-preflight efpga`; `flow/librelane/scripts/efpga_harden.sh` |
-| The regression steps | `efpga_fabric`, `efpga_wrapper`, `efpga_powerup`, `efpga_diff`, `efpga_equiv`, `efpga_soc`, `efpga_design`, `efpga_log`, `efpga_floonoc`, `efpga_serv`, `efpga_medium`, `efpga_task`, `efpga_irq`, `efpga_blocka`, `efpga_synth`, `efpga_custom`, and `efpga_netlist`, `efpga_netlist_medium`, `efpga_diff_netlist`, `efpga_block`, `efpga_block_soc`, `efpga_chip`, `efpga_timed`, `efpga_delays`, `efpga_custom_nine` and `efpga_custom_soc`, run only when named, in `scripts/run_sweep.sh` |
+| The regression steps | `efpga_fabric`, `efpga_wrapper`, `efpga_powerup`, `efpga_diff`, `efpga_equiv`, `efpga_soc`, `efpga_design`, `efpga_log`, `efpga_floonoc`, `efpga_serv`, `efpga_medium`, `efpga_task`, `efpga_irq`, `efpga_blocka`, `efpga_synth`, `efpga_custom`, and `efpga_netlist`, `efpga_netlist_medium`, `efpga_diff_netlist`, `efpga_block`, `efpga_block_soc`, `efpga_chip`, `efpga_timed`, `efpga_delays`, `efpga_custom_nine`, `efpga_custom_soc`, `efpga_multi`, `efpga_multi_log` and `efpga_multi_floonoc`, run only when named, in `scripts/run_sweep.sh` |
 
 Block A's SoC with the fabric of `small` as a macro has a layout that is clean in
 every signoff check and accepted by MOSAIC's PPA gate, on which the designs meet
@@ -718,7 +718,11 @@ own fabric's source, the lower claimed first; fabric 0 is unloaded and loaded
 with `task_count` while fabric 1's job runs on and interrupts; a task for
 fabric 0's slot goes to fabric 0 alone; fabric 1 is swapped to `task_count`
 and takes its own slot's task; fabric 0's unload written to fabric 1 is
-refused at its tag (cause 5). On 2026-12-19 it passed in 2 hours 40 minutes: the custom fabric simulates about 13 µs of the SoC's time per second, `small` 84, and `./mosaic efpga run` gives a run 5 hours. `efpga_multi_log` and
+refused at its tag (cause 5). Three miswirings each fail it (2026-12-19):
+the PLIC's sources 52 and 53 swapped fail check 12, the TDU's two eFPGA ports
+swapped fail check 40, and fabric 1's window sent to fabric 0's slave stops it
+at the cycle limit inside check 4, whose wait outlasts the limit when the code
+runs from flash. On 2026-12-19 it passed in 2 hours 40 minutes: the custom fabric simulates about 13 µs of the SoC's time per second, `small` 84, and `./mosaic efpga run` gives a run 5 hours. `efpga_multi_log` and
 `efpga_multi_floonoc` do the same on the LOG and FlooNoC buses.
 
 Limits:

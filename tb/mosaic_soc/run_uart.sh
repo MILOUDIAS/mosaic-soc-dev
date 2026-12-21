@@ -135,7 +135,7 @@ rm -rf "$OBJ"
 "$PY" "$HERE/gen_filelist.py" "$REPO" --manifest "$MANIFEST" \
     --build-root "$BUILD_ROOT" > "$FILELIST" || { echo "filelist gen failed"; exit 1; }
 verilator --binary -j 0 --top-module tb_top --Mdir "$OBJ" -o Vtb_top \
-    --timescale 1ns/1ps -GUSE_EXTERNAL_DEVICE_EXAMPLE=1 -GJTAG_DPI=0 \
+    --timescale 1ns/1ps --x-initial-edge -GUSE_EXTERNAL_DEVICE_EXAMPLE=1 -GJTAG_DPI=0 \
     -f "$FILELIST" > "$HERE/build-uart.log" 2>&1
 [ -x "$OBJ/Vtb_top" ] || { echo "### BUILD FAILED — see $HERE/build-uart.log"; exit 1; }
 
@@ -151,7 +151,7 @@ SIM_RC=${PIPESTATUS[0]}
 
 echo
 FAIL=0
-if [ "$SIM_RC" -ne 0 ] || ! grep -q "EXIT SUCCESS" "$HERE/sim-uart.log"; then
+if [ "$SIM_RC" -ne 0 ] || ! mosaic_sim_passed "$HERE/sim-uart.log"; then
   echo "  [FAIL] firmware did not reach EXIT SUCCESS"
   echo "         (uart.S parks without writing the exit register on a failed"
   echo "          phase, so a timeout here means a phase assertion failed)"

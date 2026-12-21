@@ -166,7 +166,7 @@ rm -rf "$OBJ"
     --build-root "$BUILD_ROOT" > "$FILELIST" \
     || { echo "filelist gen failed"; exit 1; }
 verilator --binary -j "${VJOBS:-0}" --top-module tb_top --Mdir "$OBJ" -o Vtb_top \
-    --timescale 1ns/1ps -GUSE_EXTERNAL_DEVICE_EXAMPLE=1 -GJTAG_DPI=0 \
+    --timescale 1ns/1ps --x-initial-edge -GUSE_EXTERNAL_DEVICE_EXAMPLE=1 -GJTAG_DPI=0 \
     -f "$FILELIST" > "$HERE/build-generic.log" 2>&1
 [ -x "$OBJ/Vtb_top" ] \
     || { echo "### BUILD FAILED — see $HERE/build-generic.log"; exit 1; }
@@ -183,7 +183,7 @@ fi
 "$OBJ/Vtb_top" +firmware="$FW_DIR/generic.hex" $BOOT_ARGS \
     +maxcycles=2000000 +verbose 2>&1 | tee "$HERE/sim-generic.log" | tail -30
 SIM_RC=${PIPESTATUS[0]}
-if [ "$SIM_RC" -eq 0 ] && grep -q "EXIT SUCCESS" "$HERE/sim-generic.log"; then
+if [ "$SIM_RC" -eq 0 ] && mosaic_sim_passed "$HERE/sim-generic.log"; then
   echo "### RESULT: EXIT SUCCESS — all $NUM_HARTS configured harts executed${EFPGA_DESIGN:+, $(basename "$EFPGA_DESIGN") loaded in the eFPGA and checked — $EFPGA_TIMING} ✓"
 else
   echo "### RESULT: simulation failed or no EXIT SUCCESS"

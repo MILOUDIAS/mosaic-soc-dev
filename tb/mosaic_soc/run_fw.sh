@@ -158,7 +158,7 @@ rm -rf "$OBJ"
 "$PY" "$HERE/gen_filelist.py" "$REPO" --manifest "$MANIFEST" --build-root "$BUILD_ROOT" \
     > "$HERE/soc.f" || { echo "filelist gen failed"; exit 1; }
 verilator --binary -j "${VJOBS:-0}" --top-module tb_top \
-    --Mdir "$OBJ" -o Vtb_top --timescale 1ns/1ps \
+    --Mdir "$OBJ" -o Vtb_top --timescale 1ns/1ps --x-initial-edge \
     -GUSE_EXTERNAL_DEVICE_EXAMPLE=1 -GJTAG_DPI=0 \
     -f "$HERE/soc.f" > "$HERE/build-fw.log" 2>&1
 [ -x "$OBJ/Vtb_top" ] || { echo "### BUILD FAILED (no Vtb_top) — see $HERE/build-fw.log"; grep -iE "%Error|error:|undefined" "$HERE/build-fw.log" | head; exit 1; }
@@ -175,7 +175,7 @@ echo "### [4/4] running the simulation (production firmware) ..."
 SIM_RC=${PIPESTATUS[0]}
 REBOOTS=$(grep -c '^\[TESTBENCH\].*: warm reboot$' "$HERE/sim-fw.log")
 echo ""
-if [ "$SIM_RC" -eq 0 ] && grep -q "EXIT SUCCESS" "$HERE/sim-fw.log" && [ "$REBOOTS" -eq "$WARM_REBOOTS" ]; then
+if [ "$SIM_RC" -eq 0 ] && mosaic_sim_passed "$HERE/sim-fw.log" && [ "$REBOOTS" -eq "$WARM_REBOOTS" ]; then
   echo "### RESULT: EXIT SUCCESS — production firmware ran on $MOSAIC_CFG$IN_EFPGA${EFPGA_MORE:+ and $(for f in $EFPGA_MORE; do basename "${f%@0}"; done | paste -sd' ') in flash}${EFPGA_TEST:+, checked by $(basename "$EFPGA_TEST")}, warm reboots: $REBOOTS${EFPGA_DESIGN:+ — $EFPGA_TIMING} ✓"
 else
   echo "### RESULT: simulation failed or no EXIT SUCCESS (see $HERE/sim-fw.log)"

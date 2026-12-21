@@ -238,3 +238,11 @@ mosaic_templates() {
     -o -path './util/*' \
     -o -path './test/*' \) -prune -o -name '*.tpl' -print
 }
+
+# A full-SoC simulation passed when its log has EXIT SUCCESS and no core
+# reported an illegal instruction. A TITAN with no trap handler re-runs the
+# boot ROM on a trap, so a trapped run can still reach EXIT SUCCESS on its
+# second boot (cv32e20 prints "Illegal instruction (hart N) at PC ...").
+mosaic_sim_passed() {
+  grep -q "EXIT SUCCESS" "$1" && ! grep -q "Illegal instruction" "$1"
+}

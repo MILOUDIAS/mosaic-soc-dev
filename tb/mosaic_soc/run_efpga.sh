@@ -144,7 +144,7 @@ rm -rf "$OBJ"
 "$PY" "$HERE/gen_filelist.py" "$REPO" --manifest "$MANIFEST" \
     --build-root "$BUILD_ROOT" > "$FW_DIR/soc.f"
 verilator --binary -j 0 --top-module tb_top --Mdir "$OBJ" -o Vtb_top \
-    --timescale 1ns/1ps -GUSE_EXTERNAL_DEVICE_EXAMPLE=1 -GJTAG_DPI=0 \
+    --timescale 1ns/1ps --x-initial-edge -GUSE_EXTERNAL_DEVICE_EXAMPLE=1 -GJTAG_DPI=0 \
     -f "$FW_DIR/soc.f" -Werror-USERFATAL > "$HERE/build-efpga.log" 2>&1 \
     || fail "Verilator build, see $HERE/build-efpga.log"
 
@@ -157,7 +157,7 @@ while read -r name want; do
       < /dev/null > "$HERE/sim-efpga-$name.log" 2>&1 || rc=$?
   RUNS=$((RUNS + 1))
   if [ "$want" = 0 ]; then
-    [ $rc -eq 0 ] && grep -q '^EXIT SUCCESS' "$HERE/sim-efpga-$name.log" \
+    [ $rc -eq 0 ] && mosaic_sim_passed "$HERE/sim-efpga-$name.log" \
         || fail "$name: no EXIT SUCCESS (exit $rc), see $HERE/sim-efpga-$name.log"
   else
     [ $rc -ne 0 ] && grep -Eq "EXIT FAILURE: +$want\$" "$HERE/sim-efpga-$name.log" \

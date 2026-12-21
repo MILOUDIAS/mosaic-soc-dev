@@ -52,7 +52,7 @@ rm -rf "$OBJ"
 "$PY" "$HERE/gen_filelist.py" "$REPO" --manifest "$MANIFEST" --build-root "$BUILD_ROOT" \
     > "$HERE/soc.f" || { echo "filelist gen failed"; exit 1; }
 verilator --binary -j 0 --top-module tb_top \
-    --Mdir "$OBJ" -o Vtb_top --timescale 1ns/1ps \
+    --Mdir "$OBJ" -o Vtb_top --timescale 1ns/1ps --x-initial-edge \
     -GUSE_EXTERNAL_DEVICE_EXAMPLE=1 -GJTAG_DPI=0 \
     -f "$HERE/soc.f" > "$HERE/build-titan.log" 2>&1
 [ -x "$OBJ/Vtb_top" ] || { echo "### BUILD FAILED (no Vtb_top) — see $HERE/build-titan.log"; grep -iE "%Error|error:|undefined" "$HERE/build-titan.log" | head; exit 1; }
@@ -61,7 +61,7 @@ echo "### [4/4] running the simulation ..."
 "$OBJ/Vtb_top" +firmware="$HERE/prog_titan/titan_smp.hex" +boot_sel=0 +maxcycles=300000 +verbose 2>&1 | tee "$HERE/sim-titan.log" | tail -30
 SIM_RC=${PIPESTATUS[0]}
 echo ""
-if [ "$SIM_RC" -eq 0 ] && grep -q "EXIT SUCCESS" "$HERE/sim-titan.log"; then
+if [ "$SIM_RC" -eq 0 ] && mosaic_sim_passed "$HERE/sim-titan.log"; then
   echo "### RESULT: EXIT SUCCESS — 4 TITAN cores cooperated over the TDU ($MOSAIC_CFG) ✓"
 else
   echo "### RESULT: simulation failed or no EXIT SUCCESS (see $HERE/sim-titan.log)"

@@ -93,3 +93,4 @@ nav:
       - "Design note: minimum area": design-notes/area_study_gf180_min_soc.md
       - "Design note: external memory boot": design-notes/external_memory_boot_design.md
       - "Design note: custom eFPGA fabric": design-notes/efpga_custom_fabric_design.md
+      - "Design note: several eFPGA fabrics": design-notes/efpga_multi_fabric_design.md

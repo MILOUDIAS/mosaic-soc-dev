@@ -94,9 +94,9 @@ Python suite and gate-level simulation.
 
 `scripts/run_sweep.sh` runs every suite in sequence: the Python suite, the
 `tb-matrix` validation tier, the subsystem benches, the wrapper benches, the
-27 eFPGA steps, the wake demonstration on each fabric and for each wrapped
+30 eFPGA steps, the wake demonstration on each fabric and for each wrapped
 core, the multiprocessor demonstration on each fabric, the firmware run, and
-the Block A checks including gate-level simulation. It has 60 steps. Ten of
+the Block A checks including gate-level simulation. It has 63 steps. Thirteen of
 them run only when named. `efpga_netlist` hardens the fabric of `small`, times
 it and the bench designs at nine corners and simulates its netlist, about 4
 hours. `efpga_diff_netlist`, after it, checks the example designs against their
@@ -123,7 +123,12 @@ nextpnr's estimate between flip-flops is faster than the STA's
 naming the cell it lacks. `efpga_custom_nine`, run only when named, checks and
 proves all nine example designs on that fabric, about two hours, and
 `efpga_custom_soc`, also only when named, boots the SoC of
-`configs/mosaic_efpga_custom.yaml` with each of those two designs. Each
+`configs/mosaic_efpga_custom.yaml` with each of those two designs.
+`efpga_multi`, also only when named, boots two different fabrics at once in
+one SoC, `small` and that custom fabric, and checks that each works alone
+([efpga.md](efpga.md#several-fabrics)), about 2 hours 40 minutes;
+`efpga_multi_log` and `efpga_multi_floonoc` do the same on the LOG and FlooNoC
+buses. Each
 step has a success marker that must
 appear in its log, and the script exits non-zero if any step fails. A step whose
 input is not in this checkout exits 77 and is reported as `SKIP`, never as a

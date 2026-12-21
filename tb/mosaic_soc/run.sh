@@ -90,7 +90,7 @@ rm -rf "$OBJ"
 # Pure-SV tb_top top + --binary (Verilator's own main); uartdpi.c is the only
 # C model (DPI import). The DPI-export-free tb_util shadow dodges the codegen bug.
 verilator --binary -j 0 --top-module tb_top \
-    --Mdir "$OBJ" -o Vtb_top --timescale 1ns/1ps \
+    --Mdir "$OBJ" -o Vtb_top --timescale 1ns/1ps --x-initial-edge \
     -GUSE_EXTERNAL_DEVICE_EXAMPLE=1 -GJTAG_DPI=0 \
     -f "$HERE/soc.f" > "$HERE/build.log" 2>&1
 [ -x "$OBJ/Vtb_top" ] || { echo "### BUILD FAILED (no Vtb_top) — see $HERE/build.log"; grep -iE "%Error|error:|undefined" "$HERE/build.log" | head; exit 1; }
@@ -99,7 +99,7 @@ echo "### [4/4] running the simulation ..."
 "$OBJ/Vtb_top" +firmware="$HERE/prog/prog.hex" +boot_sel=0 +maxcycles=300000 +verbose 2>&1 | tee "$HERE/sim.log" | tail -30
 SIM_RC=${PIPESTATUS[0]}
 echo ""
-if [ "$SIM_RC" -eq 0 ] && grep -q "EXIT SUCCESS" "$HERE/sim.log"; then
+if [ "$SIM_RC" -eq 0 ] && mosaic_sim_passed "$HERE/sim.log"; then
   echo "### RESULT: EXIT SUCCESS — full multi-core SoC executed the program ✓"
 else
   echo "### RESULT: simulation failed or no EXIT SUCCESS (see $HERE/sim.log)"
